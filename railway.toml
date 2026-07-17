@@ -1,12 +1,14 @@
 # Railway configuration for Dynamic Risk Safety (Vite React SPA)
-# Dashboard: set Root Directory to this folder (`app`) if the repo root is the parent.
+# Uses Dockerfile multi-stage build; runtime image only has /app/dist + serve.
+# Do NOT set startCommand — it would override Dockerfile CMD and break the slim image.
 
 [build]
-builder = "NIXPACKS"
-buildCommand = "npm run build"
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
 
 [deploy]
-startCommand = "npm start"
+# Intentionally no startCommand — Dockerfile CMD runs:
+#   serve -s dist -l tcp://0.0.0.0:${PORT}
 healthcheckPath = "/"
 healthcheckTimeout = 30
 restartPolicyType = "ON_FAILURE"
