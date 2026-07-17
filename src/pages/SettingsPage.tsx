@@ -1,0 +1,161 @@
+import { useState } from 'react'
+import { CreditCard, Trash2 } from 'lucide-react'
+import { Card, CardContent, CardHeader } from '@/components/ui/Card'
+import { Button } from '@/components/ui/Button'
+import { Field, Input, Select } from '@/components/ui/Input'
+import { Badge } from '@/components/ui/Badge'
+import { useAuth } from '@/context/AuthContext'
+import { useData } from '@/context/DataContext'
+import type { AppView, PlanTier, UserRole } from '@/types'
+import { toast } from 'sonner'
+
+export function SettingsPage({
+  onNavigate,
+  onCheckout,
+}: {
+  onNavigate: (v: AppView) => void
+  onCheckout: (plan: PlanTier) => void
+}) {
+  const { user, updateUser } = useAuth()
+  const { clearAllData, flhas, incidents } = useData()
+  const [profile, setProfile] = useState({
+    name: user?.name || '',
+    company: user?.company || '',
+    role: (user?.role || 'HSE Coordinator') as UserRole,
+  })
+  const [notes, setNotes] = useState(user?.notifications || {
+    emailAlerts: true,
+    weeklyDigest: true,
+    incidentEscalation: true,
+  })
+
+  const saveProfile = () => {
+    updateUser({ name: profile.name, company: profile.company, role: profile.role })
+    toast.success('Profile saved')
+  }
+
+  const saveNotifications = () => {
+    updateUser({ notifications: notes })
+    toast.success('Notification preferences saved')
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <Card>
+        <CardHeader title="Profile" description="Your account details" />
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          <Field label="Full name">
+            <Input value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} />
+          </Field>
+          <Field label="Email">
+            <Input value={user?.email || ''} disabled />
+          </Field>
+          <Field label="Company">
+            <Input value={profile.company} onChange={(e) => setProfile({ ...profile, company: e.target.value })} />
+          </Field>
+          <Field label="Role">
+            <Select value={profile.role} onChange={(e) => setProfile({ ...profile, role: e.target.value as UserRole })}>
+              {['Admin', 'Safety Lead', 'Supervisor', 'HSE Coordinator', 'Field Worker', 'Manager'].map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </Select>
+          </Field>
+          <div className="sm:col-span-2">
+            <Button onClick={saveProfile}>Save profile</Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader title="Company" description="Organization settings for multi-site programs" />
+        <CardContent className="space-y-3 text-sm text-slate-600">
+          <p>
+            <span className="font-semibold text-navy-900">Organization:</span> {user?.company}
+          </p>
+          <p>
+            <span className="font-semibold text-navy-900">Sites in data:</span>{' '}
+            {new Set([...flhas.map((f) => f.location), ...incidents.map((i) => i.location)]).size} unique locations
+          </p>
+          <p className="text-xs text-slate-400">
+            {/* PRODUCTION: Connect company org tree + site master data via Supabase */}
+            Production: wire company hierarchy and site master data to your backend.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader title="Notifications" description="Alert preferences" />
+        <CardContent className="space-y-3">
+          {(
+            [
+              ['emailAlerts', 'Email alerts for high-risk FLHAs'],
+              ['weeklyDigest', 'Weekly safety digest'],
+              ['incidentEscalation', 'Incident escalation notifications'],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key} className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-100 px-4 py-3">
+              <span className="text-sm font-medium text-navy-900">{label}</span>
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-teal-600"
+                checked={notes[key]}
+                onChange={(e) => setNotes({ ...notes, [key]: e.target.checked })}
+              />
+            </label>
+          ))}
+          <Button onClick={saveNotifications}>Save preferences</Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Billing"
+          description="Manage your plan"
+          action={<Badge variant="teal" className="capitalize">{user?.plan}</Badge>}
+        />
+        <CardContent className="space-y-3">
+          <p className="text-sm text-slate-600">
+            Current plan: <strong className="capitalize">{user?.plan}</strong>
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => onNavigate('pricing')}>
+              View pricing
+            </Button>
+            {user?.plan !== 'professional' && (
+              <Button onClick={() => onCheckout('professional')}>
+                <CreditCard className="h-4 w-4" /> Upgrade to Professional
+              </Button>
+            )}
+            {user?.plan !== 'enterprise' && (
+              <Button variant="secondary" onClick={() => onCheckout('enterprise')}>
+                Contact Enterprise
+              </Button>
+            )}
+          </div>
+          <p className="text-xs text-slate-400">
+            {/* PRODUCTION: Stripe Customer Portal + webhooks for subscription lifecycle */}
+            Demo uses mock Stripe checkout. Production should use Stripe Billing + webhooks.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card className="border-red-200">
+        <CardHeader title="Data management" description="Danger zone" />
+        <CardContent>
+          <p className="mb-3 text-sm text-slate-600">
+            Clear all FLHAs, incidents, uploads, and activity from local storage ({flhas.length} FLHAs,{' '}
+            {incidents.length} incidents).
+          </p>
+          <Button
+            variant="danger"
+            onClick={() => {
+              if (confirm('Clear all safety data? This cannot be undone.')) clearAllData()
+            }}
+          >
+            <Trash2 className="h-4 w-4" /> Clear all data
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
