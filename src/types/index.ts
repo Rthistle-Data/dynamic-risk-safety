@@ -126,14 +126,104 @@ export interface SafetyInsight {
 
 export interface ActivityItem {
   id: string
-  type: 'flha' | 'incident' | 'action' | 'upload' | 'system'
+  type: 'flha' | 'incident' | 'action' | 'upload' | 'system' | 'tailgate' | 'inspection'
   message: string
   timestamp: string
   meta?: string
 }
 
+/** Active Tailgate / FLHA field session (Gemini field tablet) */
+export interface TailgateRecord {
+  id: string
+  project: string
+  zone: string
+  location: Location | string
+  date: string
+  time: string
+  facilitator: string
+  attendees: number
+  topics: string[]
+  hazardsDiscussed: string[]
+  status: 'In Progress' | 'Complete' | 'Synced'
+  syncStatus: 'Online' | 'Offline' | 'Pending Sync'
+  notes?: string
+  createdAt: string
+}
+
+export type InspectionCategory =
+  | 'Excavation / Shoring'
+  | 'LOTO Verification'
+  | 'Fall Protection'
+  | 'Confined Space Entry'
+  | 'Critical Path Verification'
+  | 'Hot Work / Welding'
+  | 'Mobile Equipment'
+  | 'Scaffold Safety'
+  | 'Site Conditions'
+  | 'Traffic Management'
+  | 'Hazardous Materials'
+  | 'Other'
+
+export type InspectionStatus = 'Pending' | 'In Progress' | 'Active' | 'Complete' | 'Overdue'
+
+/** Focus HSE Inspection (Gemini field + dashboard) */
+export interface InspectionRecord {
+  id: string
+  title: string
+  category: InspectionCategory
+  location: Location | string
+  crew?: string
+  unit?: string
+  zone?: string
+  assignedTo: string
+  status: InspectionStatus
+  progress: number // 0-100
+  dueDate: string
+  startedAt?: string
+  completedAt?: string
+  findings: number
+  priority: 'low' | 'medium' | 'high' | 'critical'
+  notes?: string
+  createdAt: string
+}
+
+export type FeedbackType =
+  | 'Field Coaching Prompt'
+  | 'Toolbox Talk Target'
+  | 'Critical Path Verification'
+  | 'Targeted HSE Alert'
+  | 'Specific Talk Topic'
+
+/** Proactive feedback & corrective actions (Predictive dashboard) */
+export interface ProactiveFeedback {
+  id: string
+  type: FeedbackType
+  title: string
+  description: string
+  relatedArea?: string
+  priority: 'low' | 'medium' | 'high' | 'critical'
+  status: 'Active' | 'Acknowledged' | 'Closed'
+  count?: number
+  createdAt: string
+}
+
+/** Field form library card */
+export interface FieldForm {
+  id: string
+  name: string
+  category: string
+  description: string
+  lastUsed?: string
+  uses: number
+}
+
 export type AppView =
   | 'overview'
+  | 'predictive'
+  | 'field-safety'
+  | 'tailgates'
+  | 'inspections'
+  | 'field-forms'
   | 'upload'
   | 'flha-log'
   | 'incidents'

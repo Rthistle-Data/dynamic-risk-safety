@@ -62,6 +62,12 @@ export function OverviewPage({ onNavigate }: { onNavigate: (v: AppView) => void 
 
   const empty = flhas.length === 0 && incidents.length === 0
 
+  const quickLinks = [
+    { label: 'Field Safety Hub', view: 'field-safety' as AppView, desc: 'Tailgates · inspections · field capture' },
+    { label: 'Predictive Dashboard', view: 'predictive' as AppView, desc: 'Risk drift · coaching · maturity' },
+    { label: 'Analytics & Heatmaps', view: 'analytics' as AppView, desc: 'Trends · 5×5 matrix · insights' },
+  ]
+
   const kpisList = [
     { label: 'Total FLHAs', value: kpis.totalFLHAs, icon: ClipboardList, trend: kpis.flhaTrend, invert: false, color: 'text-teal-600 bg-teal-50' },
     { label: 'Total Incidents', value: kpis.totalIncidents, icon: AlertTriangle, trend: kpis.incidentTrend, invert: true, color: 'text-orange-600 bg-orange-50' },
@@ -93,6 +99,20 @@ export function OverviewPage({ onNavigate }: { onNavigate: (v: AppView) => void 
           </div>
         </motion.div>
       )}
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        {quickLinks.map((l) => (
+          <button
+            key={l.view}
+            type="button"
+            onClick={() => onNavigate(l.view)}
+            className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left shadow-sm transition hover:border-teal-300 hover:shadow-md"
+          >
+            <p className="text-sm font-bold text-navy-900">{l.label}</p>
+            <p className="text-xs text-slate-500">{l.desc}</p>
+          </button>
+        ))}
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         {kpisList.map((k, i) => (

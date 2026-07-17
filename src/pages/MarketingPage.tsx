@@ -37,9 +37,19 @@ const FEATURES = [
     desc: 'Drag-and-drop PDFs, images, CSV, or XLSX. Structured forms when you need precision.',
   },
   {
-    icon: Sparkles,
-    title: 'Auto-Compilation',
-    desc: 'Every submission lands in one centralized store — no spreadsheet archaeology.',
+    icon: Map,
+    title: 'Field Safety Hub',
+    desc: 'Toughbook-ready tailgates, focus HSE inspections, and incident capture with online sync.',
+  },
+  {
+    icon: ClipboardList,
+    title: 'Focus HSE Inspections',
+    desc: 'Excavation, LOTO, fall protection, critical path — with live progress and completion rates.',
+  },
+  {
+    icon: TrendingUp,
+    title: 'Predictive Safety Dashboard',
+    desc: 'Systemic risk drift, risk baseline gauge, coaching prompts, and safety maturity index.',
   },
   {
     icon: Flame,
@@ -47,14 +57,9 @@ const FEATURES = [
     desc: '5×5 Likelihood × Severity matrix with live counts and intensity scaling.',
   },
   {
-    icon: LineChart,
-    title: 'Trend Detection',
-    desc: 'Spot evening-shift spikes, site hotspots, and hazard drift before they escalate.',
-  },
-  {
-    icon: Map,
-    title: 'Location Intelligence',
-    desc: 'Compare risk density across spreads, yards, and corridors in one view.',
+    icon: Sparkles,
+    title: 'Proactive Feedback Loop',
+    desc: 'Field coaching prompts, toolbox talk targets, and critical path verification — auto-surfaced.',
   },
   {
     icon: BarChart3,
@@ -62,14 +67,9 @@ const FEATURES = [
     desc: 'Rule-based recommendations that turn charts into next steps for field leaders.',
   },
   {
-    icon: ClipboardList,
-    title: 'Audit-Ready Logs',
-    desc: 'Filterable FLHA and incident tables with risk badges and full detail drawers.',
-  },
-  {
     icon: Zap,
-    title: 'Demo-Ready Analytics',
-    desc: 'Load a realistic industrial dataset and impress stakeholders in seconds.',
+    title: 'Field Forms Library',
+    desc: 'FLHA, JSA, permits, checklists, and observation cards in one digital library.',
   },
 ]
 

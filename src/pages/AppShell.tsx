@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import { AppSidebar } from '@/components/layout/AppSidebar'
 import { AppTopbar } from '@/components/layout/AppTopbar'
 import { OverviewPage } from '@/pages/OverviewPage'
+import { PredictiveDashboardPage } from '@/pages/PredictiveDashboardPage'
+import { FieldSafetyPage } from '@/pages/FieldSafetyPage'
+import { InspectionsPage } from '@/pages/InspectionsPage'
+import { FieldFormsPage } from '@/pages/FieldFormsPage'
 import { UploadCenterPage } from '@/pages/UploadCenterPage'
 import { FLHALogPage } from '@/pages/FLHALogPage'
 import { IncidentsPage } from '@/pages/IncidentsPage'
@@ -65,20 +69,20 @@ export function AppShell() {
               <p className="text-xs font-semibold uppercase tracking-wider text-teal-400">Quick start</p>
               <h2 className="mt-1 text-lg font-bold">Three steps to a demo-ready workspace</h2>
               <ol className="mt-3 space-y-1.5 text-sm text-slate-300">
-                <li>1. Load the sample industrial dataset (or upload your own FLHAs).</li>
-                <li>2. Open Analytics & Insights for heatmaps, trends, and recommendations.</li>
-                <li>3. Generate a PDF report for leadership.</li>
+                <li>1. Load sample data (FLHAs, incidents, inspections, coaching prompts).</li>
+                <li>2. Open Field Safety Hub (tailgates) or Predictive Dashboard (risk drift).</li>
+                <li>3. Explore Analytics heatmaps and generate a leadership PDF.</li>
               </ol>
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button
                   size="sm"
                   onClick={() => {
                     loadSampleData()
-                    setView('analytics')
+                    setView('predictive')
                     dismissTour()
                   }}
                 >
-                  Load sample & open Analytics
+                  Load sample & open Predictive
                 </Button>
                 <Button size="sm" variant="outline" className="border-white/20 bg-white/10 text-white hover:bg-white/20" onClick={dismissTour}>
                   Dismiss
@@ -88,6 +92,10 @@ export function AppShell() {
           )}
 
           {view === 'overview' && <OverviewPage onNavigate={setView} />}
+          {view === 'predictive' && <PredictiveDashboardPage onNavigate={setView} />}
+          {view === 'field-safety' && <FieldSafetyPage onNavigate={setView} />}
+          {view === 'inspections' && <InspectionsPage onLoadSample={loadSampleData} />}
+          {view === 'field-forms' && <FieldFormsPage onNavigate={setView} />}
           {view === 'upload' && <UploadCenterPage />}
           {view === 'flha-log' && <FLHALogPage onLoadSample={loadSampleData} />}
           {view === 'incidents' && <IncidentsPage onLoadSample={loadSampleData} />}

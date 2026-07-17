@@ -177,4 +177,17 @@ export const STORAGE_KEYS = {
   uploads: 'drs_uploads',
   onboarding: 'drs_onboarding_done',
   activity: 'drs_activity',
+  tailgates: 'drs_tailgates',
+  inspections: 'drs_inspections',
+  feedback: 'drs_feedback',
+  project: 'drs_active_project',
 } as const
+
+export const FIELD_PROJECTS = [
+  'Pipeline Spread 4',
+  'River Crossing — Spread 2',
+  'HDD Launch Corridor',
+  'Compressor Station A Turnaround',
+  'Fabrication Yard South',
+] as const
+

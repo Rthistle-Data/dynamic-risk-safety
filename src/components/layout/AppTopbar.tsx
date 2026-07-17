@@ -5,6 +5,11 @@ import type { AppView } from '@/types'
 
 const TITLES: Record<AppView, string> = {
   overview: 'Overview',
+  predictive: 'Predictive Safety Dashboard',
+  'field-safety': 'Field Safety Hub',
+  tailgates: 'Tailgates',
+  inspections: 'HSE Field Inspections',
+  'field-forms': 'Field Forms',
   upload: 'Upload Center',
   'flha-log': 'FLHA Log',
   incidents: 'Incident Reports',
