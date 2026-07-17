@@ -20,7 +20,7 @@ export const ADMIN_ACCOUNTS = [
   {
     email: 'admin@dynamicrisksafety.com',
     password: 'AdminPass123!',
-    name: 'Alex Morgan',
+    name: 'Chris Thistle',
     company: 'Dynamic Risk Safety',
     role: 'Admin' as UserRole,
     plan: 'enterprise' as PlanTier,
