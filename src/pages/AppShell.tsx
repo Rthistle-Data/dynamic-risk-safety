@@ -6,6 +6,7 @@ import { PredictiveDashboardPage } from '@/pages/PredictiveDashboardPage'
 import { FieldSafetyPage } from '@/pages/FieldSafetyPage'
 import { InspectionsPage } from '@/pages/InspectionsPage'
 import { FieldFormsPage } from '@/pages/FieldFormsPage'
+import { DocumentLibraryPage } from '@/pages/DocumentLibraryPage'
 import { UploadCenterPage } from '@/pages/UploadCenterPage'
 import { FLHALogPage } from '@/pages/FLHALogPage'
 import { IncidentsPage } from '@/pages/IncidentsPage'
@@ -96,6 +97,7 @@ export function AppShell() {
           {view === 'field-safety' && <FieldSafetyPage onNavigate={setView} />}
           {view === 'inspections' && <InspectionsPage onLoadSample={loadSampleData} />}
           {view === 'field-forms' && <FieldFormsPage onNavigate={setView} />}
+          {view === 'library' && <DocumentLibraryPage />}
           {view === 'upload' && <UploadCenterPage />}
           {view === 'flha-log' && <FLHALogPage onLoadSample={loadSampleData} />}
           {view === 'incidents' && <IncidentsPage onLoadSample={loadSampleData} />}

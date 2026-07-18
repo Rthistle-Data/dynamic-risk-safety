@@ -181,6 +181,7 @@ export const STORAGE_KEYS = {
   inspections: 'drs_inspections',
   feedback: 'drs_feedback',
   project: 'drs_active_project',
+  documents: 'drs_documents',
 } as const
 
 export const FIELD_PROJECTS = [
@@ -189,5 +190,34 @@ export const FIELD_PROJECTS = [
   'HDD Launch Corridor',
   'Compressor Station A Turnaround',
   'Fabrication Yard South',
+] as const
+
+export const ZONES = ['Zone A', 'Zone B', 'Zone C', 'Zone D', 'Laydown', 'ROW', 'Yard'] as const
+
+export const WEATHER_OPTIONS = [
+  'Clear',
+  'Partly cloudy',
+  'Overcast',
+  'Light rain',
+  'Heavy rain',
+  'Snow / ice',
+  'High wind',
+  'Extreme heat',
+  'Extreme cold',
+  'Fog / low visibility',
+] as const
+
+export const PPE_OPTIONS = [
+  'Hard hat',
+  'Hi-vis vest / FR clothing',
+  'Steel-toe boots',
+  'Safety glasses',
+  'Gloves',
+  'Hearing protection',
+  'Face shield',
+  'Respirator',
+  'Fall harness',
+  'Fire-resistant clothing',
+  'Life jacket / PFD',
 ] as const
 

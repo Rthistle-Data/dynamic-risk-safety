@@ -10,6 +10,7 @@ const TITLES: Record<AppView, string> = {
   tailgates: 'Tailgates',
   inspections: 'HSE Field Inspections',
   'field-forms': 'Field Forms',
+  library: 'Document Library',
   upload: 'Upload Center',
   'flha-log': 'FLHA Log',
   incidents: 'Incident Reports',

@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -34,6 +35,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { id: 'field-safety', label: 'Field Safety Hub', icon: HardHat },
       { id: 'inspections', label: 'HSE Inspections', icon: ClipboardCheck },
       { id: 'field-forms', label: 'Field Forms', icon: FileText },
+      { id: 'library', label: 'Document Library', icon: BookOpen },
       { id: 'upload', label: 'Upload Center', icon: Upload },
       { id: 'flha-log', label: 'FLHA Log', icon: ClipboardList },
       { id: 'incidents', label: 'Incident Reports', icon: ShieldAlert },

@@ -103,15 +103,49 @@ export interface IncidentRecord {
   updatedAt: string
 }
 
+export type UploadCategory =
+  | 'FLHA'
+  | 'Incident'
+  | 'Tailgate'
+  | 'Manual'
+  | 'Work Procedure'
+  | 'Inspection'
+  | 'Other'
+
 export interface UploadHistoryItem {
   id: string
   fileName: string
   fileType: string
-  category: 'FLHA' | 'Incident'
+  category: UploadCategory
   status: 'processing' | 'completed' | 'failed'
   recordsCreated: number
   uploadedAt: string
   size: string
+}
+
+/** Uploaded or seeded safety document (manual, procedure, tailgate file) */
+export type LibraryDocCategory =
+  | 'Tailgate Topic'
+  | 'Safety Manual'
+  | 'Work Procedure'
+  | 'Form Template'
+  | 'Other'
+
+export interface LibraryDocument {
+  id: string
+  title: string
+  fileName: string
+  category: LibraryDocCategory
+  description?: string
+  /** Public path or blob/object URL for open/download */
+  href: string
+  /** Optional base64 data URL for user uploads (small files) */
+  dataUrl?: string
+  size?: string
+  source: 'seeded' | 'upload'
+  topicCode?: string
+  uploadedAt: string
+  uploadedBy?: string
 }
 
 export interface SafetyInsight {
@@ -143,7 +177,12 @@ export interface TailgateRecord {
   facilitator: string
   attendees: number
   topics: string[]
+  /** Links to DRS TT codes e.g. TT-005 */
+  topicCodes?: string[]
   hazardsDiscussed: string[]
+  stickyHazard?: string
+  stickyControl?: string
+  crewSignOff?: string
   status: 'In Progress' | 'Complete' | 'Synced'
   syncStatus: 'Online' | 'Offline' | 'Pending Sync'
   notes?: string
@@ -166,6 +205,14 @@ export type InspectionCategory =
 
 export type InspectionStatus = 'Pending' | 'In Progress' | 'Active' | 'Complete' | 'Overdue'
 
+export interface InspectionChecklistItem {
+  id: string
+  text: string
+  critical?: boolean
+  response: 'yes' | 'no' | 'na' | 'deficiency' | ''
+  comment?: string
+}
+
 /** Focus HSE Inspection (Gemini field + dashboard) */
 export interface InspectionRecord {
   id: string
@@ -184,6 +231,7 @@ export interface InspectionRecord {
   findings: number
   priority: 'low' | 'medium' | 'high' | 'critical'
   notes?: string
+  checklist?: InspectionChecklistItem[]
   createdAt: string
 }
 
@@ -224,6 +272,7 @@ export type AppView =
   | 'tailgates'
   | 'inspections'
   | 'field-forms'
+  | 'library'
   | 'upload'
   | 'flha-log'
   | 'incidents'
@@ -231,5 +280,8 @@ export type AppView =
   | 'reports'
   | 'settings'
   | 'pricing'
+
+/** Which structured form wizard to open from Field Forms / hub */
+export type FormWizardKind = 'flha' | 'tailgate' | 'inspection' | 'incident'
 
 export type MarketingSection = 'home' | 'features' | 'how-it-works' | 'pricing' | 'resources'

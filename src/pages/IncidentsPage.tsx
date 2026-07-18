@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Search, ShieldAlert, Trash2 } from 'lucide-react'
+import { Plus, Search, ShieldAlert, Trash2 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Input, Select, Field, Textarea } from '@/components/ui/Input'
 import { SeverityBadge, StatusBadge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { FormWizardModal } from '@/components/forms/FormWizards'
 import { useData } from '@/context/DataContext'
 import { INCIDENT_TYPES, LOCATIONS } from '@/data/constants'
 import type { IncidentRecord, IncidentStatus, IncidentType } from '@/types'
@@ -18,6 +19,7 @@ export function IncidentsPage({ onLoadSample }: { onLoadSample: () => void }) {
   const [type, setType] = useState('all')
   const [status, setStatus] = useState('all')
   const [selected, setSelected] = useState<IncidentRecord | null>(null)
+  const [wizardOpen, setWizardOpen] = useState(false)
 
   const rows = useMemo(() => {
     let list = [...incidents]
@@ -63,6 +65,9 @@ export function IncidentsPage({ onLoadSample }: { onLoadSample: () => void }) {
             <option key={s} value={s}>{s}</option>
           ))}
         </Select>
+        <Button onClick={() => setWizardOpen(true)}>
+          <Plus className="h-4 w-4" /> New investigation
+        </Button>
       </div>
 
       <Card>
@@ -170,6 +175,8 @@ export function IncidentsPage({ onLoadSample }: { onLoadSample: () => void }) {
           </div>
         )}
       </Modal>
+
+      <FormWizardModal kind="incident" open={wizardOpen} onClose={() => setWizardOpen(false)} />
     </div>
   )
 }

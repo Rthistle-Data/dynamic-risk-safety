@@ -2,31 +2,15 @@ import { useMemo, useState } from 'react'
 import { ClipboardCheck, Play, CheckCircle2 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { Field, Input, Select, Textarea } from '@/components/ui/Input'
+import { Select } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { FormWizardModal } from '@/components/forms/FormWizards'
 import { useData } from '@/context/DataContext'
-import { useAuth } from '@/context/AuthContext'
-import { LOCATIONS } from '@/data/constants'
-import type { InspectionCategory, InspectionRecord, InspectionStatus } from '@/types'
+import type { InspectionRecord, InspectionStatus } from '@/types'
 import { cn, formatDate } from '@/lib/utils'
 import { toast } from 'sonner'
-
-const CATEGORIES: InspectionCategory[] = [
-  'Excavation / Shoring',
-  'LOTO Verification',
-  'Fall Protection',
-  'Confined Space Entry',
-  'Critical Path Verification',
-  'Hot Work / Welding',
-  'Mobile Equipment',
-  'Scaffold Safety',
-  'Site Conditions',
-  'Traffic Management',
-  'Hazardous Materials',
-  'Other',
-]
 
 const statusStyle: Record<InspectionStatus, string> = {
   Pending: 'bg-slate-100 text-slate-700',
@@ -37,20 +21,10 @@ const statusStyle: Record<InspectionStatus, string> = {
 }
 
 export function InspectionsPage({ onLoadSample }: { onLoadSample: () => void }) {
-  const { inspections, updateInspection, addInspection, kpis } = useData()
-  const { user } = useAuth()
+  const { inspections, updateInspection, kpis } = useData()
   const [filter, setFilter] = useState('all')
   const [selected, setSelected] = useState<InspectionRecord | null>(null)
-  const [createOpen, setCreateOpen] = useState(false)
-  const [form, setForm] = useState({
-    title: '',
-    category: 'Excavation / Shoring' as InspectionCategory,
-    location: LOCATIONS[0] as string,
-    crew: '',
-    priority: 'medium' as InspectionRecord['priority'],
-    dueDate: new Date().toISOString().slice(0, 10),
-    notes: '',
-  })
+  const [wizardOpen, setWizardOpen] = useState(false)
 
   const rows = useMemo(() => {
     let list = [...inspections]
@@ -78,34 +52,6 @@ export function InspectionsPage({ onLoadSample }: { onLoadSample: () => void }) 
     })
   }
 
-  const create = (e: React.FormEvent) => {
-    e.preventDefault()
-    addInspection({
-      title: form.title,
-      category: form.category,
-      location: form.location,
-      crew: form.crew || undefined,
-      assignedTo: user?.name || 'Field Inspector',
-      status: 'Pending',
-      progress: 0,
-      dueDate: form.dueDate,
-      findings: 0,
-      priority: form.priority,
-      notes: form.notes,
-    })
-    toast.success('Focus inspection created')
-    setCreateOpen(false)
-    setForm({
-      title: '',
-      category: 'Excavation / Shoring',
-      location: LOCATIONS[0],
-      crew: '',
-      priority: 'medium',
-      dueDate: new Date().toISOString().slice(0, 10),
-      notes: '',
-    })
-  }
-
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -122,7 +68,7 @@ export function InspectionsPage({ onLoadSample }: { onLoadSample: () => void }) 
               <option key={s} value={s}>{s}</option>
             ))}
           </Select>
-          <Button onClick={() => setCreateOpen(true)}>New Focus Inspection</Button>
+          <Button onClick={() => setWizardOpen(true)}>Fill Focus Inspection</Button>
         </div>
       </div>
 
@@ -229,7 +175,7 @@ export function InspectionsPage({ onLoadSample }: { onLoadSample: () => void }) 
         </CardContent>
       </Card>
 
-      <Modal open={!!selected} onClose={() => setSelected(null)} title={selected?.title} description="Focus HSE inspection detail" size="md">
+      <Modal open={!!selected} onClose={() => setSelected(null)} title={selected?.title} description="Focus HSE inspection detail" size="lg">
         {selected && (
           <div className="space-y-3 p-6 text-sm">
             <div className="flex flex-wrap gap-2">
@@ -244,7 +190,33 @@ export function InspectionsPage({ onLoadSample }: { onLoadSample: () => void }) 
             <p><span className="font-semibold text-navy-900">Progress:</span> {selected.progress}%</p>
             <p><span className="font-semibold text-navy-900">Findings:</span> {selected.findings}</p>
             {selected.notes && <p className="text-slate-600">{selected.notes}</p>}
-            <div className="flex gap-2 border-t border-slate-100 pt-4">
+            {selected.checklist && selected.checklist.length > 0 && (
+              <div className="rounded-xl border border-slate-100">
+                <p className="border-b border-slate-100 px-3 py-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Checklist responses
+                </p>
+                <ul className="max-h-60 divide-y divide-slate-50 overflow-y-auto">
+                  {selected.checklist.map((c) => (
+                    <li key={c.id} className="flex items-start gap-2 px-3 py-2 text-xs">
+                      <span
+                        className={cn(
+                          'mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-bold uppercase',
+                          c.response === 'yes' && 'bg-emerald-100 text-emerald-800',
+                          c.response === 'no' && 'bg-red-100 text-red-800',
+                          c.response === 'deficiency' && 'bg-orange-100 text-orange-800',
+                          c.response === 'na' && 'bg-slate-100 text-slate-600',
+                          !c.response && 'bg-slate-50 text-slate-400'
+                        )}
+                      >
+                        {c.response || '—'}
+                      </span>
+                      <span className="text-slate-700">{c.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
               {selected.status !== 'Complete' && (
                 <>
                   <Button size="sm" onClick={() => { startInspection(selected); setSelected(null) }}>Start / Resume</Button>
@@ -257,40 +229,7 @@ export function InspectionsPage({ onLoadSample }: { onLoadSample: () => void }) 
         )}
       </Modal>
 
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="New Focus HSE Inspection" size="md">
-        <form onSubmit={create} className="grid gap-4 p-6 sm:grid-cols-2">
-          <Field label="Title" className="sm:col-span-2">
-            <Input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Excavation Audit (Crew B)" />
-          </Field>
-          <Field label="Category">
-            <Select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as InspectionCategory })}>
-              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </Select>
-          </Field>
-          <Field label="Priority">
-            <Select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value as InspectionRecord['priority'] })}>
-              {['low', 'medium', 'high', 'critical'].map((p) => <option key={p} value={p}>{p}</option>)}
-            </Select>
-          </Field>
-          <Field label="Location" className="sm:col-span-2">
-            <Select value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })}>
-              {LOCATIONS.map((l) => <option key={l} value={l}>{l}</option>)}
-            </Select>
-          </Field>
-          <Field label="Crew / unit">
-            <Input value={form.crew} onChange={(e) => setForm({ ...form, crew: e.target.value })} />
-          </Field>
-          <Field label="Due date">
-            <Input type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
-          </Field>
-          <Field label="Notes" className="sm:col-span-2">
-            <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-          </Field>
-          <div className="sm:col-span-2">
-            <Button type="submit">Create inspection</Button>
-          </div>
-        </form>
-      </Modal>
+      <FormWizardModal kind="inspection" open={wizardOpen} onClose={() => setWizardOpen(false)} />
     </div>
   )
 }

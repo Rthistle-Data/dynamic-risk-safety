@@ -1,17 +1,26 @@
 import { useCallback, useState } from 'react'
-import { FileSpreadsheet, FileText, Image, Loader2, Sparkles, Upload, X } from 'lucide-react'
+import { BookOpen, FileSpreadsheet, FileText, Image, Loader2, Sparkles, Upload, X } from 'lucide-react'
 import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Field, Input, Select, Textarea } from '@/components/ui/Input'
 import { StatusBadge } from '@/components/ui/Badge'
+import { FormWizardModal } from '@/components/forms/FormWizards'
 import { useData } from '@/context/DataContext'
+import { useAuth } from '@/context/AuthContext'
 import { HAZARD_CATEGORIES, LOCATIONS, INCIDENT_TYPES, TASKS } from '@/data/constants'
-import type { HazardCategory, IncidentType, Location } from '@/types'
+import type {
+  FormWizardKind,
+  HazardCategory,
+  IncidentType,
+  LibraryDocCategory,
+  Location,
+  UploadCategory,
+} from '@/types'
 import { formatDate } from '@/lib/utils'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 
-type Tab = 'flha' | 'incident'
+type Tab = 'flha' | 'incident' | 'manual' | 'tailgate'
 
 const emptyFLHA = {
   date: new Date().toISOString().slice(0, 10),
@@ -47,14 +56,32 @@ const emptyIncident = {
   openActions: 1,
 }
 
+function fileSizeLabel(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+async function readAsDataUrl(file: File): Promise<string | undefined> {
+  if (file.size > 1.5 * 1024 * 1024) return undefined
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => resolve(undefined)
+    reader.readAsDataURL(file)
+  })
+}
+
 export function UploadCenterPage() {
-  const { addFLHA, addIncident, addUpload, loadSampleData, uploads } = useData()
+  const { addFLHA, addIncident, addUpload, addDocument, loadSampleData, uploads } = useData()
+  const { user } = useAuth()
   const [tab, setTab] = useState<Tab>('flha')
   const [flha, setFLHA] = useState(emptyFLHA)
   const [incident, setIncident] = useState(emptyIncident)
   const [dragOver, setDragOver] = useState(false)
   const [processing, setProcessing] = useState(false)
   const [files, setFiles] = useState<File[]>([])
+  const [wizard, setWizard] = useState<FormWizardKind | null>(null)
 
   const onDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
@@ -63,7 +90,7 @@ export function UploadCenterPage() {
       /\.(pdf|png|jpe?g|csv|xlsx?|docx?)$/i.test(f.name)
     )
     if (list.length) setFiles((prev) => [...prev, ...list])
-    else toast.error('Supported: PDF, images, CSV, XLSX')
+    else toast.error('Supported: PDF, images, CSV, XLSX, DOC/DOCX')
   }, [])
 
   const processFiles = async () => {
@@ -72,9 +99,8 @@ export function UploadCenterPage() {
       return
     }
     setProcessing(true)
-    // PRODUCTION: Send files to AI document parsing service (e.g. OCR + LLM extraction via OpenAI/Claude)
-    // and store blobs in S3 / Supabase Storage
-    await new Promise((r) => setTimeout(r, 1400))
+    // PRODUCTION: Send files to AI document parsing service + S3 / Supabase Storage
+    await new Promise((r) => setTimeout(r, 1000))
 
     let created = 0
     for (const file of files) {
@@ -102,7 +128,15 @@ export function UploadCenterPage() {
           fileName: file.name,
         })
         created++
-      } else {
+        addUpload({
+          fileName: file.name,
+          fileType: file.name.split('.').pop()?.toUpperCase() || 'FILE',
+          category: 'FLHA',
+          status: 'completed',
+          recordsCreated: 1,
+          size: fileSizeLabel(file.size),
+        })
+      } else if (tab === 'incident') {
         addIncident({
           date: new Date().toISOString().slice(0, 10),
           time: '12:00',
@@ -120,19 +154,55 @@ export function UploadCenterPage() {
           fileName: file.name,
         })
         created++
+        addUpload({
+          fileName: file.name,
+          fileType: file.name.split('.').pop()?.toUpperCase() || 'FILE',
+          category: 'Incident',
+          status: 'completed',
+          recordsCreated: 1,
+          size: fileSizeLabel(file.size),
+        })
+      } else {
+        // Manual / work procedure / tailgate document library ingest
+        const libCat: LibraryDocCategory =
+          tab === 'tailgate'
+            ? 'Tailgate Topic'
+            : file.name.toLowerCase().includes('procedure')
+              ? 'Work Procedure'
+              : 'Safety Manual'
+        const dataUrl = await readAsDataUrl(file)
+        const objectUrl = URL.createObjectURL(file)
+        addDocument({
+          title: file.name.replace(/\.[^.]+$/, '').replace(/[_-]/g, ' '),
+          fileName: file.name,
+          category: libCat,
+          description: `Uploaded via Upload Center by ${user?.name || 'user'}`,
+          href: dataUrl || objectUrl,
+          dataUrl,
+          size: fileSizeLabel(file.size),
+          uploadedBy: user?.name,
+          source: 'upload',
+        })
+        const upCat: UploadCategory =
+          tab === 'tailgate' ? 'Tailgate' : libCat === 'Work Procedure' ? 'Work Procedure' : 'Manual'
+        addUpload({
+          fileName: file.name,
+          fileType: file.name.split('.').pop()?.toUpperCase() || 'FILE',
+          category: upCat,
+          status: 'completed',
+          recordsCreated: 1,
+          size: fileSizeLabel(file.size),
+        })
+        created++
       }
-      addUpload({
-        fileName: file.name,
-        fileType: file.name.split('.').pop()?.toUpperCase() || 'FILE',
-        category: tab === 'flha' ? 'FLHA' : 'Incident',
-        status: 'completed',
-        recordsCreated: 1,
-        size: `${Math.max(1, Math.round(file.size / 1024))} KB`,
-      })
     }
     setProcessing(false)
     setFiles([])
-    toast.success(`Processed ${created} record(s) into the central store`)
+    toast.success(
+      tab === 'manual' || tab === 'tailgate'
+        ? `Added ${created} document(s) to the library`
+        : `Processed ${created} record(s) into the central store`
+    )
   }
 
   const submitFLHA = (e: React.FormEvent) => {
@@ -170,25 +240,37 @@ export function UploadCenterPage() {
         <div>
           <h2 className="text-lg font-bold text-navy-900">Upload Center</h2>
           <p className="text-sm text-slate-500">
-            Ingest FLHAs and incident reports — they compile into analytics instantly.
+            Ingest FLHAs, incidents, safety manuals, work procedures, and tailgate documents.
           </p>
         </div>
-        <Button variant="orange" onClick={loadSampleData}>
-          <Sparkles className="h-4 w-4" /> Load Sample Dataset
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setWizard('flha')}>
+            Fill FLHA
+          </Button>
+          <Button variant="outline" onClick={() => setWizard('incident')}>
+            Fill incident
+          </Button>
+          <Button variant="orange" onClick={loadSampleData}>
+            <Sparkles className="h-4 w-4" /> Load Sample Dataset
+          </Button>
+        </div>
       </div>
 
-      <div className="flex gap-2 rounded-xl bg-slate-100 p-1">
-        {([
-          { id: 'flha' as Tab, label: 'FLHA Upload' },
-          { id: 'incident' as Tab, label: 'Incident Report Upload' },
-        ]).map((t) => (
+      <div className="flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
+        {(
+          [
+            { id: 'flha' as Tab, label: 'FLHA' },
+            { id: 'incident' as Tab, label: 'Incident' },
+            { id: 'manual' as Tab, label: 'Manuals / Procedures' },
+            { id: 'tailgate' as Tab, label: 'Tailgate Docs' },
+          ] as const
+        ).map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
             className={cn(
-              'flex-1 rounded-lg px-4 py-2.5 text-sm font-semibold transition',
+              'shrink-0 flex-1 rounded-lg px-3 py-2.5 text-xs font-semibold transition sm:text-sm',
               tab === t.id ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500 hover:text-navy-800'
             )}
           >
@@ -216,23 +298,54 @@ export function UploadCenterPage() {
               <Upload className="h-6 w-6" />
             </div>
             <p className="font-semibold text-navy-900">
-              Drop {tab === 'flha' ? 'FLHA' : 'incident'} files here
+              Drop{' '}
+              {tab === 'flha'
+                ? 'FLHA'
+                : tab === 'incident'
+                  ? 'incident'
+                  : tab === 'tailgate'
+                    ? 'tailgate topic'
+                    : 'safety manual / work procedure'}{' '}
+              files here
             </p>
-            <p className="mt-1 text-sm text-slate-500">PDF, PNG, JPG, CSV, XLSX · simulated AI extraction</p>
-            <label className="mt-4">
-              <input
-                type="file"
-                multiple
-                accept=".pdf,.png,.jpg,.jpeg,.csv,.xlsx,.xls,.doc,.docx"
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files) setFiles((prev) => [...prev, ...Array.from(e.target.files!)])
-                }}
-              />
-              <span className="inline-flex cursor-pointer items-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-navy-900 shadow-sm hover:bg-slate-50">
-                Browse files
-              </span>
-            </label>
+            <p className="mt-1 text-sm text-slate-500">
+              {tab === 'manual' || tab === 'tailgate'
+                ? 'PDF, DOC, DOCX · added to Document Library (use folder picker for bulk tailgates)'
+                : 'PDF, PNG, JPG, CSV, XLSX · simulated AI extraction'}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <label>
+                <input
+                  type="file"
+                  multiple
+                  accept=".pdf,.png,.jpg,.jpeg,.csv,.xlsx,.xls,.doc,.docx"
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files) setFiles((prev) => [...prev, ...Array.from(e.target.files!)])
+                  }}
+                />
+                <span className="inline-flex cursor-pointer items-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-navy-900 shadow-sm hover:bg-slate-50">
+                  Browse files
+                </span>
+              </label>
+              {(tab === 'tailgate' || tab === 'manual') && (
+                <label>
+                  <input
+                    type="file"
+                    multiple
+                    // @ts-expect-error webkitdirectory non-standard
+                    webkitdirectory=""
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files) setFiles((prev) => [...prev, ...Array.from(e.target.files!)])
+                    }}
+                  />
+                  <span className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-800 shadow-sm hover:bg-teal-100">
+                    <BookOpen className="h-4 w-4" /> Upload folder
+                  </span>
+                </label>
+              )}
+            </div>
           </div>
 
           {files.length > 0 && (
@@ -267,11 +380,12 @@ export function UploadCenterPage() {
         </CardContent>
       </Card>
 
-      {/* Structured form */}
+      {/* Structured form — FLHA / Incident only */}
+      {(tab === 'flha' || tab === 'incident') && (
       <Card>
         <CardHeader
-          title={tab === 'flha' ? 'Structured FLHA entry' : 'Structured incident entry'}
-          description="Primary entry method or fallback when uploads need manual correction"
+          title={tab === 'flha' ? 'Structured FLHA entry' : 'Structured incident investigation'}
+          description="Primary entry method or fallback when uploads need manual correction — also available as mobile wizard"
         />
         <CardContent>
           {tab === 'flha' ? (
@@ -352,8 +466,11 @@ export function UploadCenterPage() {
               <Field label="Notes">
                 <Input value={flha.notes} onChange={(e) => setFLHA({ ...flha, notes: e.target.value })} />
               </Field>
-              <div className="sm:col-span-2 lg:col-span-3">
+              <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
                 <Button type="submit">Add to Database</Button>
+                <Button type="button" variant="outline" onClick={() => setWizard('flha')}>
+                  Open step-by-step wizard
+                </Button>
               </div>
             </form>
           ) : (
@@ -400,13 +517,35 @@ export function UploadCenterPage() {
               <Field label="Corrective actions">
                 <Textarea value={incident.correctiveActions} onChange={(e) => setIncident({ ...incident, correctiveActions: e.target.value })} />
               </Field>
-              <div className="sm:col-span-2 lg:col-span-3">
+              <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
                 <Button type="submit">Add to Database</Button>
+                <Button type="button" variant="outline" onClick={() => setWizard('incident')}>
+                  Open step-by-step wizard
+                </Button>
               </div>
             </form>
           )}
         </CardContent>
       </Card>
+      )}
+
+      {(tab === 'manual' || tab === 'tailgate') && (
+        <Card>
+          <CardContent className="p-5 text-sm text-slate-600">
+            <p className="font-semibold text-navy-900">
+              {tab === 'tailgate' ? 'Tailgate document upload' : 'Safety manuals & work procedures'}
+            </p>
+            <p className="mt-1">
+              Files land in the <strong>Document Library</strong> where crews can open them on PC or handheld.
+              The full DRS tailgate library (46 topics) with clickable table of contents is already seeded —
+              use folder upload to add extra company topics or revised manuals.
+            </p>
+            <Button className="mt-3" variant="soft" onClick={() => setWizard('tailgate')}>
+              Fill digital tailgate form
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* File history */}
       <Card>
@@ -442,6 +581,8 @@ export function UploadCenterPage() {
           )}
         </CardContent>
       </Card>
+
+      <FormWizardModal kind={wizard} open={!!wizard} onClose={() => setWizard(null)} />
     </div>
   )
 }

@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Cloud,
   FileText,
+  HardHat,
   MapPin,
   Radio,
   Wifi,
@@ -13,12 +14,11 @@ import {
 import { Card, CardContent } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Badge, StatusBadge } from '@/components/ui/Badge'
-import { Field, Input, Select, Textarea } from '@/components/ui/Input'
-import { Modal } from '@/components/ui/Modal'
+import { FormWizardModal } from '@/components/forms/FormWizards'
 import { useData } from '@/context/DataContext'
 import { useAuth } from '@/context/AuthContext'
-import { FIELD_PROJECTS, LOCATIONS } from '@/data/constants'
-import type { AppView } from '@/types'
+import { FIELD_PROJECTS } from '@/data/constants'
+import type { AppView, FormWizardKind } from '@/types'
 import { cn, formatDate } from '@/lib/utils'
 
 /**
@@ -32,19 +32,11 @@ export function FieldSafetyPage({ onNavigate }: { onNavigate: (v: AppView) => vo
     tailgates,
     inspections,
     incidents,
-    addTailgate,
     kpis,
     loadSampleData,
   } = useData()
   const { user } = useAuth()
-  const [tailgateOpen, setTailgateOpen] = useState(false)
-  const [tgForm, setTgForm] = useState({
-    zone: 'Zone A',
-    location: LOCATIONS[0] as string,
-    attendees: 8,
-    topics: 'Kill radius, utility locates, travel lanes',
-    notes: '',
-  })
+  const [wizard, setWizard] = useState<FormWizardKind | null>(null)
 
   const lastTailgate = tailgates[0]
   const pendingInsp = inspections.filter((i) => i.status === 'Pending' || i.status === 'Overdue')
@@ -52,26 +44,6 @@ export function FieldSafetyPage({ onNavigate }: { onNavigate: (v: AppView) => vo
     (i) => i.status === 'In Progress' || i.status === 'Active'
   )
   const myIncidents = incidents.slice(0, 5)
-
-  const startTailgate = (e: React.FormEvent) => {
-    e.preventDefault()
-    const now = new Date()
-    addTailgate({
-      project: activeProject,
-      zone: tgForm.zone,
-      location: tgForm.location,
-      date: now.toISOString().slice(0, 10),
-      time: now.toTimeString().slice(0, 5),
-      facilitator: user?.name || 'Field Lead',
-      attendees: tgForm.attendees,
-      topics: tgForm.topics.split(',').map((t) => t.trim()).filter(Boolean),
-      hazardsDiscussed: [],
-      status: 'Complete',
-      syncStatus: 'Online',
-      notes: tgForm.notes || `Tailgate complete — ${tgForm.zone}`,
-    })
-    setTailgateOpen(false)
-  }
 
   const empty = tailgates.length === 0 && inspections.length === 0
 
@@ -156,9 +128,14 @@ export function FieldSafetyPage({ onNavigate }: { onNavigate: (v: AppView) => vo
                   </span>
                 </p>
               </div>
-              <Button className="mt-4 w-full" onClick={() => setTailgateOpen(true)}>
-                Start Tailgate
-              </Button>
+              <div className="mt-4 flex gap-2">
+                <Button className="flex-1" onClick={() => setWizard('tailgate')}>
+                  Start Tailgate
+                </Button>
+                <Button className="flex-1" variant="soft" onClick={() => setWizard('flha')}>
+                  <HardHat className="h-4 w-4" /> FLHA
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </motion.div>
@@ -189,9 +166,18 @@ export function FieldSafetyPage({ onNavigate }: { onNavigate: (v: AppView) => vo
                   ))
                 )}
               </div>
-              <Button className="mt-4 w-full" variant="soft" onClick={() => onNavigate('inspections')}>
-                Open Inspections
-              </Button>
+              <div className="mt-4 flex gap-2">
+                <Button className="flex-1" variant="soft" onClick={() => setWizard('inspection')}>
+                  Fill checklist
+                </Button>
+                <Button
+                  className="flex-1 border-white/20 bg-white/5 text-white hover:bg-white/10"
+                  variant="outline"
+                  onClick={() => onNavigate('inspections')}
+                >
+                  Log
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </motion.div>
@@ -222,7 +208,7 @@ export function FieldSafetyPage({ onNavigate }: { onNavigate: (v: AppView) => vo
                 )}
               </div>
               <div className="mt-4 flex gap-2">
-                <Button className="flex-1" variant="orange" onClick={() => onNavigate('upload')}>
+                <Button className="flex-1" variant="orange" onClick={() => setWizard('incident')}>
                   Report
                 </Button>
                 <Button className="flex-1 border-white/20 bg-white/5 text-white hover:bg-white/10" variant="outline" onClick={() => onNavigate('incidents')}>
@@ -235,7 +221,7 @@ export function FieldSafetyPage({ onNavigate }: { onNavigate: (v: AppView) => vo
       </div>
 
       {/* Bottom field nav cards */}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <button
           type="button"
           onClick={() => onNavigate('field-forms')}
@@ -262,6 +248,19 @@ export function FieldSafetyPage({ onNavigate }: { onNavigate: (v: AppView) => vo
             <p className="text-sm text-slate-500">
               {kpis.inspectionsInProgress} in progress · {kpis.pendingInspections} pending
             </p>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate('library')}
+          className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-md sm:col-span-2 lg:col-span-1"
+        >
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+            <FileText className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="font-bold text-navy-900">Document Library</p>
+            <p className="text-sm text-slate-500">Tailgate TOC, manuals, work procedures</p>
           </div>
         </button>
       </div>
@@ -304,50 +303,7 @@ export function FieldSafetyPage({ onNavigate }: { onNavigate: (v: AppView) => vo
         </CardContent>
       </Card>
 
-      <Modal
-        open={tailgateOpen}
-        onClose={() => setTailgateOpen(false)}
-        title="Start Tailgate / FLHA"
-        description={`Project: ${activeProject}`}
-        size="md"
-      >
-        <form onSubmit={startTailgate} className="grid gap-4 p-6 sm:grid-cols-2">
-          <Field label="Zone">
-            <Input value={tgForm.zone} onChange={(e) => setTgForm({ ...tgForm, zone: e.target.value })} required />
-          </Field>
-          <Field label="Attendees">
-            <Input
-              type="number"
-              min={1}
-              value={tgForm.attendees}
-              onChange={(e) => setTgForm({ ...tgForm, attendees: Number(e.target.value) })}
-            />
-          </Field>
-          <Field label="Location" className="sm:col-span-2">
-            <Select value={tgForm.location} onChange={(e) => setTgForm({ ...tgForm, location: e.target.value })}>
-              {LOCATIONS.map((l) => (
-                <option key={l} value={l}>{l}</option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Topics discussed" className="sm:col-span-2">
-            <Input
-              value={tgForm.topics}
-              onChange={(e) => setTgForm({ ...tgForm, topics: e.target.value })}
-              placeholder="Comma-separated topics"
-            />
-          </Field>
-          <Field label="Notes" className="sm:col-span-2">
-            <Textarea value={tgForm.notes} onChange={(e) => setTgForm({ ...tgForm, notes: e.target.value })} />
-          </Field>
-          <div className="sm:col-span-2 flex gap-2">
-            <Button type="submit">Complete & Sync Online</Button>
-            <Button type="button" variant="ghost" onClick={() => setTailgateOpen(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <FormWizardModal kind={wizard} open={!!wizard} onClose={() => setWizard(null)} />
     </div>
   )
 }

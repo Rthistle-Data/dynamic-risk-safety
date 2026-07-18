@@ -12,6 +12,7 @@ import type {
   FLHARecord,
   IncidentRecord,
   InspectionRecord,
+  LibraryDocument,
   ProactiveFeedback,
   SafetyInsight,
   TailgateRecord,
@@ -26,9 +27,57 @@ import {
   createSampleInspections,
   createSampleTailgates,
 } from '@/data/fieldSampleData'
+import { SEEDED_MANUALS } from '@/data/manualLibrary'
+import { DAILY_TAILGATE_FORM, TAILGATE_TOC_FILE, TAILGATE_TOPICS } from '@/data/tailgateLibrary'
 import { riskScore, uid } from '@/lib/utils'
 import { toast } from 'sonner'
 import { generateInsights } from '@/lib/insights'
+
+function buildSeededDocuments(): LibraryDocument[] {
+  const now = new Date().toISOString()
+  const tailgates: LibraryDocument[] = TAILGATE_TOPICS.map((t) => ({
+    id: t.id,
+    title: `${t.code} — ${t.title}`,
+    fileName: t.fileName,
+    category: 'Tailgate Topic' as const,
+    description: t.summary,
+    href: t.href,
+    source: 'seeded' as const,
+    topicCode: t.code,
+    uploadedAt: now,
+  }))
+  const toc: LibraryDocument = {
+    id: 'toc-tailgate',
+    title: TAILGATE_TOC_FILE.title,
+    fileName: TAILGATE_TOC_FILE.fileName,
+    category: 'Form Template',
+    description: 'Table of contents for the DRS Tailgate Topic Library (46 topics).',
+    href: TAILGATE_TOC_FILE.href,
+    source: 'seeded',
+    uploadedAt: now,
+  }
+  const daily: LibraryDocument = {
+    id: 'daily-tg-form',
+    title: DAILY_TAILGATE_FORM.title,
+    fileName: DAILY_TAILGATE_FORM.fileName,
+    category: 'Form Template',
+    description: 'Daily tailgate meeting attendance and discussion form.',
+    href: DAILY_TAILGATE_FORM.href,
+    source: 'seeded',
+    uploadedAt: now,
+  }
+  const manuals: LibraryDocument[] = SEEDED_MANUALS.map((m) => ({
+    id: m.id,
+    title: m.title,
+    fileName: m.fileName,
+    category: m.category === 'Work Procedure' ? 'Work Procedure' : 'Safety Manual',
+    description: m.description,
+    href: m.href,
+    source: 'seeded',
+    uploadedAt: now,
+  }))
+  return [toc, daily, ...manuals, ...tailgates]
+}
 
 interface DataContextValue {
   flhas: FLHARecord[]
@@ -39,6 +88,7 @@ interface DataContextValue {
   tailgates: TailgateRecord[]
   inspections: InspectionRecord[]
   feedback: ProactiveFeedback[]
+  documents: LibraryDocument[]
   fieldForms: ReturnType<typeof createFieldForms>
   activeProject: string
   setActiveProject: (p: string) => void
@@ -52,6 +102,8 @@ interface DataContextValue {
   addTailgate: (record: Omit<TailgateRecord, 'id' | 'createdAt'>) => TailgateRecord
   updateInspection: (id: string, patch: Partial<InspectionRecord>) => void
   addInspection: (record: Omit<InspectionRecord, 'id' | 'createdAt'>) => InspectionRecord
+  addDocument: (doc: Omit<LibraryDocument, 'id' | 'uploadedAt' | 'source'> & { source?: LibraryDocument['source'] }) => LibraryDocument
+  removeDocument: (id: string) => void
   updateFeedback: (id: string, patch: Partial<ProactiveFeedback>) => void
   loadSampleData: () => void
   clearAllData: () => void
@@ -105,6 +157,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [feedback, setFeedback] = useState<ProactiveFeedback[]>(() =>
     loadJSON(STORAGE_KEYS.feedback, [])
   )
+  const [documents, setDocuments] = useState<LibraryDocument[]>(() => {
+    const stored = loadJSON<LibraryDocument[] | null>(STORAGE_KEYS.documents, null)
+    if (stored && stored.length > 0) {
+      // Merge any new seeded docs not already present
+      const seeded = buildSeededDocuments()
+      const byId = new Map(stored.map((d) => [d.id, d]))
+      for (const s of seeded) {
+        if (!byId.has(s.id)) byId.set(s.id, s)
+      }
+      return Array.from(byId.values())
+    }
+    return buildSeededDocuments()
+  })
   const [activeProject, setActiveProjectState] = useState(
     () => localStorage.getItem(STORAGE_KEYS.project) || ACTIVE_PROJECT
   )
@@ -132,6 +197,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.feedback, JSON.stringify(feedback))
   }, [feedback])
+  useEffect(() => {
+    // Persist uploaded docs + metadata; drop large dataUrls if storage fails
+    try {
+      localStorage.setItem(STORAGE_KEYS.documents, JSON.stringify(documents))
+    } catch {
+      const slim = documents.map(({ dataUrl: _d, ...rest }) => rest)
+      try {
+        localStorage.setItem(STORAGE_KEYS.documents, JSON.stringify(slim))
+      } catch {
+        /* ignore quota */
+      }
+    }
+  }, [documents])
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.project, activeProject)
   }, [activeProject])
@@ -272,6 +350,43 @@ export function DataProvider({ children }: { children: ReactNode }) {
     toast.message('Feedback updated')
   }, [])
 
+  const addDocument = useCallback(
+    (
+      doc: Omit<LibraryDocument, 'id' | 'uploadedAt' | 'source'> & {
+        source?: LibraryDocument['source']
+      }
+    ) => {
+      const full: LibraryDocument = {
+        ...doc,
+        id: uid('doc'),
+        source: doc.source || 'upload',
+        uploadedAt: new Date().toISOString(),
+      }
+      setDocuments((prev) => [full, ...prev])
+      pushActivity({
+        type: 'upload',
+        message: `Document library: ${full.title}`,
+        meta: full.category,
+      })
+      toast.success(`Added to library: ${full.title}`)
+      return full
+    },
+    [pushActivity]
+  )
+
+  const removeDocument = useCallback((id: string) => {
+    setDocuments((prev) => {
+      const target = prev.find((d) => d.id === id)
+      if (!target) return prev
+      if (target.source === 'seeded') {
+        toast.error('Seeded library documents cannot be removed')
+        return prev
+      }
+      toast.message('Document removed')
+      return prev.filter((d) => d.id !== id)
+    })
+  }, [])
+
   const loadSampleData = useCallback(() => {
     const sampleF = createSampleFLHAs()
     const sampleI = createSampleIncidents()
@@ -319,7 +434,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setTailgates([])
     setInspections([])
     setFeedback([])
-    toast.message('All safety data cleared')
+    setDocuments(buildSeededDocuments())
+    toast.message('All safety data cleared (library resets to seeded manuals & tailgates)')
   }, [])
 
   const insights = useMemo(() => generateInsights(flhas, incidents), [flhas, incidents])
@@ -426,6 +542,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       tailgates,
       inspections,
       feedback,
+      documents,
       fieldForms,
       activeProject,
       setActiveProject,
@@ -439,6 +556,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       addTailgate,
       updateInspection,
       addInspection,
+      addDocument,
+      removeDocument,
       updateFeedback,
       loadSampleData,
       clearAllData,
@@ -453,6 +572,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       tailgates,
       inspections,
       feedback,
+      documents,
       fieldForms,
       activeProject,
       setActiveProject,
@@ -466,6 +586,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       addTailgate,
       updateInspection,
       addInspection,
+      addDocument,
+      removeDocument,
       updateFeedback,
       loadSampleData,
       clearAllData,
