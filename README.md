@@ -20,7 +20,20 @@ npm run dev
 
 Open the URL shown in the terminal (typically http://localhost:5173).
 
-## Demo accounts
+## Real email auth (Supabase)
+
+Signup confirmation and password-reset **emails** use Supabase Auth.
+
+```bash
+cp .env.example .env
+# set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
+```
+
+Full steps (Auth URLs, SMTP, Railway vars): see **[supabase/README.md](./supabase/README.md)**.
+
+Without those env vars the app still runs with **local** hashed accounts (no outbound email).
+
+## Demo accounts (local mode only)
 
 | Email | Password |
 |-------|----------|
@@ -29,17 +42,16 @@ Open the URL shown in the terminal (typically http://localhost:5173).
 
 ## Key flows
 
-1. **Marketing site** → Sign up / Login
-2. **Load Sample Dataset** (Upload Center or Overview tour)
-3. **Analytics & Insights** — filters, charts, 5×5 risk heatmap, calendar density, insights panel
-4. **Reports** — generate PDF templates
-5. **Pricing / Settings** — mock Stripe checkout upgrades plan
+1. **Marketing site** → Sign up / Login (email confirmation when Supabase is set)
+2. **Crews** → create or join with a code; submit personal FLHAs / shared tailgates
+3. **Load Sample Dataset** (Upload Center or Overview tour)
+4. **Analytics & Insights** — heatmaps, trends, insights
+5. **Reports** — PDF templates
+6. **Pricing / Settings** — plan + password change
 
 ## Production integration points
 
-Commented in code:
-
-- Auth → Supabase / Firebase / Auth0
+- **Auth** → Supabase Auth (implemented)
 - Data store → Postgres + RLS
 - File storage → S3 / Supabase Storage
 - AI document parsing → OCR + LLM extraction pipeline

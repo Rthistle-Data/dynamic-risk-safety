@@ -16,7 +16,7 @@ export function SettingsPage({
   onNavigate: (v: AppView) => void
   onCheckout: (plan: PlanTier) => void
 }) {
-  const { user, updateUser, changePassword, activeCrew, crews } = useAuth()
+  const { user, updateUser, changePassword, activeCrew, crews, emailAuthEnabled } = useAuth()
   const { clearAllData, flhas, incidents } = useData()
   const [profile, setProfile] = useState({
     name: user?.name || '',
@@ -80,8 +80,20 @@ export function SettingsPage({
       </Card>
 
       <Card>
-        <CardHeader title="Password" description="Change your account password" />
+        <CardHeader
+          title="Password"
+          description={
+            emailAuthEnabled
+              ? 'Change password (Supabase email auth)'
+              : 'Change password (local accounts — enable Supabase for real email)'
+          }
+        />
         <CardContent className="grid gap-4 sm:grid-cols-3">
+          {emailAuthEnabled && (
+            <p className="sm:col-span-3 text-xs text-teal-700">
+              Forgot your password? Sign out and use <strong>Forgot password</strong> — a reset link is emailed to you.
+            </p>
+          )}
           <Field label="Current password">
             <Input
               type="password"

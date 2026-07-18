@@ -28,6 +28,19 @@ import {
   regenerateJoinCode,
   setMemberRole,
 } from '@/lib/crewStore'
+import { isSupabaseConfigured, supabase } from '@/lib/supabase'
+import {
+  mapSupabaseUser,
+  sbChangePassword,
+  sbGetSessionUser,
+  sbRequestPasswordReset,
+  sbSignIn,
+  sbSignOut,
+  sbSignUp,
+  sbUpdatePassword,
+  sbUpdateProfile,
+  sbResendSignupEmail,
+} from '@/lib/supabaseAuth'
 import type { CrewRole } from '@/types'
 import { toast } from 'sonner'
 
@@ -43,16 +56,25 @@ interface AuthContextValue {
   user: User | null
   isAuthenticated: boolean
   ready: boolean
+  /** Real email (Supabase) is active */
+  emailAuthEnabled: boolean
+  /** User arrived from password-recovery email link */
+  passwordRecovery: boolean
+  clearPasswordRecovery: () => void
   crews: Crew[]
   activeCrew: Crew | null
   login: (email: string, password: string) => Promise<boolean>
-  signUp: (input: SignUpInput) => Promise<boolean>
+  signUp: (input: SignUpInput) => Promise<boolean | 'confirm-email'>
   logout: () => void
   updateUser: (patch: Partial<User>) => void
   upgradePlan: (plan: PlanTier) => void
   requestReset: (email: string) => Promise<{ ok: boolean; code?: string; message: string }>
+  /** Local code-based reset (fallback only) */
   resetPassword: (email: string, code: string, newPassword: string) => Promise<boolean>
+  /** After recovery email link — set new password while session is recovery */
+  completePasswordRecovery: (newPassword: string) => Promise<boolean>
   changePassword: (currentPassword: string, newPassword: string) => Promise<boolean>
+  resendConfirmation: (email: string) => Promise<boolean>
   createCrew: (input: { name: string; project?: string }) => Crew | null
   joinCrew: (joinCode: string) => boolean
   leaveCrew: (crewId: string) => boolean
@@ -64,123 +86,228 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
+function applyUser(u: User | null, setUser: (u: User | null) => void, setCrews: (c: Crew[]) => void) {
+  if (!u) {
+    setUser(null)
+    setCrews([])
+    return
+  }
+  const normalized: User = {
+    ...u,
+    crewIds: u.crewIds || [],
+    activeCrewId: u.activeCrewId ?? null,
+  }
+  setUser(normalized)
+  setCrews(listCrewsForUser(normalized.id))
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [crews, setCrews] = useState<Crew[]>([])
   const [ready, setReady] = useState(false)
+  const [passwordRecovery, setPasswordRecovery] = useState(false)
 
   const refreshCrews = useCallback(() => {
-    const session = getSessionUser()
-    if (!session) {
-      setCrews([])
-      return
-    }
-    // Re-read user for latest crewIds
-    const list = listCrewsForUser(session.id)
-    setCrews(list)
-    // Sync crewIds if drift
-    const ids = list.map((c) => c.id)
-    if (JSON.stringify(ids.sort()) !== JSON.stringify([...(session.crewIds || [])].sort())) {
-      const next = updateStoredUser(session.id, {
-        crewIds: ids,
-        activeCrewId:
-          session.activeCrewId && ids.includes(session.activeCrewId)
-            ? session.activeCrewId
-            : ids[0] || null,
-      })
-      if (next) setUser(next)
-    }
+    setUser((prev) => {
+      if (!prev) {
+        setCrews([])
+        return prev
+      }
+      const list = listCrewsForUser(prev.id)
+      setCrews(list)
+      const ids = list.map((c) => c.id)
+      if (JSON.stringify(ids.sort()) !== JSON.stringify([...(prev.crewIds || [])].sort())) {
+        const next = {
+          ...prev,
+          crewIds: ids,
+          activeCrewId:
+            prev.activeCrewId && ids.includes(prev.activeCrewId) ? prev.activeCrewId : ids[0] || null,
+        }
+        if (isSupabaseConfigured) {
+          void sbUpdateProfile({ crewIds: next.crewIds, activeCrewId: next.activeCrewId })
+        } else {
+          updateStoredUser(prev.id, { crewIds: next.crewIds, activeCrewId: next.activeCrewId })
+        }
+        return next
+      }
+      return prev
+    })
   }, [])
 
   useEffect(() => {
     let cancelled = false
+    let unsub: (() => void) | undefined
+
     ;(async () => {
+      if (isSupabaseConfigured && supabase) {
+        // Handle recovery / invite links from email
+        const {
+          data: { subscription },
+        } = supabase.auth.onAuthStateChange(async (event, session) => {
+          if (cancelled) return
+          if (event === 'PASSWORD_RECOVERY') {
+            setPasswordRecovery(true)
+            if (session?.user) applyUser(mapSupabaseUser(session.user), setUser, setCrews)
+            toast.message('Choose a new password to finish recovery')
+            return
+          }
+          if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+            if (session?.user) applyUser(mapSupabaseUser(session.user), setUser, setCrews)
+          }
+          if (event === 'SIGNED_OUT') {
+            applyUser(null, setUser, setCrews)
+            setPasswordRecovery(false)
+          }
+        })
+        unsub = () => subscription.unsubscribe()
+
+        const sessionUser = await sbGetSessionUser()
+        if (!cancelled) {
+          if (sessionUser) applyUser(sessionUser, setUser, setCrews)
+          // Detect recovery query param
+          if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('recovery')) {
+            // Session may already be set via detectSessionInUrl
+            const { data } = await supabase.auth.getSession()
+            if (data.session) setPasswordRecovery(true)
+          }
+          setReady(true)
+        }
+        return
+      }
+
+      // Local fallback (no real email)
       await ensureDemoAccounts()
       if (cancelled) return
       const session = getSessionUser()
       if (session) {
-        // Normalize older sessions without crew fields
-        const normalized: User = {
-          ...session,
-          crewIds: session.crewIds || [],
-          activeCrewId: session.activeCrewId ?? null,
-        }
-        setSessionUser(normalized)
-        setUser(normalized)
-        setCrews(listCrewsForUser(normalized.id))
+        applyUser(
+          {
+            ...session,
+            crewIds: session.crewIds || [],
+            activeCrewId: session.activeCrewId ?? null,
+          },
+          setUser,
+          setCrews
+        )
       }
       setReady(true)
     })()
+
     return () => {
       cancelled = true
+      unsub?.()
     }
   }, [])
 
   const login = useCallback(async (email: string, password: string) => {
+    if (isSupabaseConfigured) {
+      const result = await sbSignIn(email, password)
+      if (!result.ok) {
+        toast.error(result.error)
+        return false
+      }
+      applyUser(result.user, setUser, setCrews)
+      toast.success(`Welcome back, ${result.user.name.split(' ')[0]}`)
+      return true
+    }
+
     const result = await authenticate(email, password)
     if (!result.ok) {
       toast.error(result.error)
       return false
     }
-    const u: User = {
-      ...result.user,
-      crewIds: result.user.crewIds || [],
-      activeCrewId: result.user.activeCrewId ?? null,
-    }
-    setUser(u)
-    setCrews(listCrewsForUser(u.id))
-    toast.success(`Welcome back, ${u.name.split(' ')[0]}`)
+    applyUser(result.user, setUser, setCrews)
+    toast.success(`Welcome back, ${result.user.name.split(' ')[0]}`)
     return true
   }, [])
 
   const signUp = useCallback(async (input: SignUpInput) => {
+    if (isSupabaseConfigured) {
+      const result = await sbSignUp(input)
+      if (!result.ok) {
+        toast.error(result.error)
+        return false
+      }
+      if (result.needsEmailConfirm) {
+        toast.success('Check your email to confirm your account')
+        return 'confirm-email'
+      }
+      if (result.user) {
+        applyUser(result.user, setUser, setCrews)
+        toast.success('Account created — join or create a crew to start field work')
+      }
+      return true
+    }
+
     const result = await registerAccount(input)
     if (!result.ok) {
       toast.error(result.error)
       return false
     }
-    setUser(result.user)
-    setCrews([])
-    toast.success('Account created — join or create a crew to start field work')
+    applyUser(result.user, setUser, setCrews)
+    toast.success('Account created (local mode — configure Supabase for real email)')
     return true
   }, [])
 
   const logout = useCallback(() => {
-    setSessionUser(null)
-    setUser(null)
-    setCrews([])
+    if (isSupabaseConfigured) {
+      void sbSignOut()
+    } else {
+      setSessionUser(null)
+    }
+    applyUser(null, setUser, setCrews)
+    setPasswordRecovery(false)
     toast.message('Signed out')
   }, [])
 
   const updateUser = useCallback((patch: Partial<User>) => {
     setUser((prev) => {
       if (!prev) return prev
+      if (isSupabaseConfigured) {
+        void sbUpdateProfile(patch).then((r) => {
+          if (r.ok) setUser(r.user)
+        })
+        return { ...prev, ...patch }
+      }
       const next = updateStoredUser(prev.id, patch)
       return next || { ...prev, ...patch }
     })
   }, [])
 
   const upgradePlan = useCallback((plan: PlanTier) => {
-    setUser((prev) => {
-      if (!prev) return prev
-      const next = updateStoredUser(prev.id, { plan })
-      toast.success(`Plan upgraded to ${plan.charAt(0).toUpperCase() + plan.slice(1)}`)
-      return next || { ...prev, plan }
-    })
-  }, [])
+    updateUser({ plan })
+    toast.success(`Plan upgraded to ${plan.charAt(0).toUpperCase() + plan.slice(1)}`)
+  }, [updateUser])
 
   const requestReset = useCallback(async (email: string) => {
+    if (isSupabaseConfigured) {
+      const result = await sbRequestPasswordReset(email)
+      if (!result.ok) {
+        toast.error(result.error)
+        return { ok: false, message: result.error }
+      }
+      return {
+        ok: true,
+        message:
+          'If an account exists for that email, a reset link is on the way. Check inbox and spam.',
+      }
+    }
+
     const result = await requestPasswordReset(email)
     return {
       ok: true as const,
       code: result.code,
       message: result.code
-        ? `Reset code ready (valid ${result.expiresInMinutes} min). Production emails this code.`
-        : 'If that email is registered, a reset code has been sent. Check your inbox (and spam).',
+        ? `Local mode reset code (valid ${result.expiresInMinutes} min). Configure Supabase for real email.`
+        : 'If that email is registered, a reset code has been sent.',
     }
   }, [])
 
   const resetPassword = useCallback(async (email: string, code: string, newPassword: string) => {
+    if (isSupabaseConfigured) {
+      toast.error('Use the link in your email to reset your password')
+      return false
+    }
     const result = await resetPasswordWithCode(email, code, newPassword)
     if (!result.ok) {
       toast.error(result.error)
@@ -190,9 +317,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return true
   }, [])
 
+  const completePasswordRecovery = useCallback(async (newPassword: string) => {
+    if (!isSupabaseConfigured) return false
+    const result = await sbUpdatePassword(newPassword)
+    if (!result.ok) {
+      toast.error(result.error)
+      return false
+    }
+    setPasswordRecovery(false)
+    // Clean recovery query from URL
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href)
+      url.searchParams.delete('recovery')
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash)
+    }
+    toast.success('Password updated')
+    const u = await sbGetSessionUser()
+    if (u) applyUser(u, setUser, setCrews)
+    return true
+  }, [])
+
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
       if (!user) return false
+      if (isSupabaseConfigured) {
+        const result = await sbChangePassword(user.email, currentPassword, newPassword)
+        if (!result.ok) {
+          toast.error(result.error)
+          return false
+        }
+        toast.success('Password changed')
+        return true
+      }
       const result = await storeChangePassword(user.email, currentPassword, newPassword)
       if (!result.ok) {
         toast.error(result.error)
@@ -203,6 +359,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [user]
   )
+
+  const resendConfirmation = useCallback(async (email: string) => {
+    if (!isSupabaseConfigured) {
+      toast.message('Email confirmation only works with Supabase configured')
+      return false
+    }
+    const result = await sbResendSignupEmail(email)
+    if (!result.ok) {
+      toast.error(result.error)
+      return false
+    }
+    toast.success('Confirmation email resent')
+    return true
+  }, [])
+
+  const persistCrewIds = useCallback((u: User, crewIds: string[], activeCrewId: string | null) => {
+    if (isSupabaseConfigured) {
+      void sbUpdateProfile({ crewIds, activeCrewId })
+      setUser({ ...u, crewIds, activeCrewId })
+    } else {
+      const next = updateStoredUser(u.id, { crewIds, activeCrewId })
+      if (next) setUser(next)
+    }
+  }, [])
 
   const createCrew = useCallback(
     (input: { name: string; project?: string }) => {
@@ -217,13 +397,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         project: input.project,
         creator: user,
       })
-      const refreshed = getSessionUser()
-      if (refreshed) setUser(refreshed)
+      const crewIds = [...new Set([...(user.crewIds || []), crew.id])]
+      persistCrewIds(user, crewIds, crew.id)
       setCrews(listCrewsForUser(user.id))
       toast.success(`Crew “${crew.name}” created — share code ${crew.joinCode}`)
       return crew
     },
-    [user]
+    [user, persistCrewIds]
   )
 
   const joinCrew = useCallback(
@@ -234,13 +414,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         toast.error(result.error)
         return false
       }
-      const refreshed = getSessionUser()
-      if (refreshed) setUser(refreshed)
+      const crewIds = [...new Set([...(user.crewIds || []), result.crew.id])]
+      persistCrewIds(user, crewIds, result.crew.id)
       setCrews(listCrewsForUser(user.id))
       toast.success(`Joined crew “${result.crew.name}”`)
       return true
     },
-    [user]
+    [user, persistCrewIds]
   )
 
   const leaveCrew = useCallback(
@@ -251,26 +431,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         toast.error(result.error)
         return false
       }
-      const refreshed = getSessionUser()
-      if (refreshed) setUser(refreshed)
+      const crewIds = (user.crewIds || []).filter((id) => id !== crewId)
+      const activeCrewId = user.activeCrewId === crewId ? crewIds[0] || null : user.activeCrewId
+      persistCrewIds(user, crewIds, activeCrewId)
       setCrews(listCrewsForUser(user.id))
       toast.message('Left crew')
       return true
     },
-    [user]
+    [user, persistCrewIds]
   )
 
   const setActiveCrew = useCallback(
     (crewId: string | null) => {
       if (!user) return
-      const next = updateStoredUser(user.id, { activeCrewId: crewId })
-      if (next) setUser(next)
+      persistCrewIds(user, user.crewIds || [], crewId)
       if (crewId) {
         const c = getCrew(crewId)
         if (c) toast.message(`Active crew: ${c.name}`)
       }
     },
-    [user]
+    [user, persistCrewIds]
   )
 
   const updateMemberRole = useCallback(
@@ -303,6 +483,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user]
   )
 
+  const clearPasswordRecovery = useCallback(() => setPasswordRecovery(false), [])
+
   const activeCrew = useMemo(() => {
     if (!user?.activeCrewId) return crews[0] || null
     return crews.find((c) => c.id === user.activeCrewId) || crews[0] || null
@@ -313,6 +495,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       isAuthenticated: !!user,
       ready,
+      emailAuthEnabled: isSupabaseConfigured,
+      passwordRecovery,
+      clearPasswordRecovery,
       crews,
       activeCrew,
       login,
@@ -322,7 +507,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       upgradePlan,
       requestReset,
       resetPassword,
+      completePasswordRecovery,
       changePassword,
+      resendConfirmation,
       createCrew,
       joinCrew,
       leaveCrew,
@@ -334,6 +521,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       user,
       ready,
+      passwordRecovery,
+      clearPasswordRecovery,
       crews,
       activeCrew,
       login,
@@ -343,7 +532,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       upgradePlan,
       requestReset,
       resetPassword,
+      completePasswordRecovery,
       changePassword,
+      resendConfirmation,
       createCrew,
       joinCrew,
       leaveCrew,

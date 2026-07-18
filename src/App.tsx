@@ -2,10 +2,11 @@ import { AuthProvider, useAuth } from '@/context/AuthContext'
 import { DataProvider } from '@/context/DataContext'
 import { MarketingPage } from '@/pages/MarketingPage'
 import { AppShell } from '@/pages/AppShell'
+import { PasswordRecoveryModal } from '@/components/auth/AuthModals'
 import { Toaster } from 'sonner'
 
 function Root() {
-  const { isAuthenticated, ready } = useAuth()
+  const { isAuthenticated, ready, passwordRecovery } = useAuth()
   if (!ready) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
@@ -13,7 +14,12 @@ function Root() {
       </div>
     )
   }
-  return isAuthenticated ? <AppShell /> : <MarketingPage />
+  return (
+    <>
+      {isAuthenticated || passwordRecovery ? <AppShell /> : <MarketingPage />}
+      <PasswordRecoveryModal />
+    </>
+  )
 }
 
 /**
