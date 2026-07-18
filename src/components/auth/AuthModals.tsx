@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Field, Input, Select } from '@/components/ui/Input'
 import { useAuth } from '@/context/AuthContext'
 import type { UserRole } from '@/types'
-import { Eye, EyeOff, KeyRound, Mail, ShieldCheck, Users } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, Mail, Users } from 'lucide-react'
 import { toast } from 'sonner'
 
 const ROLES: UserRole[] = [
@@ -123,28 +123,6 @@ export function LoginModal({
     >
       {mode === 'login' && (
         <form onSubmit={handleLogin} className="space-y-4 p-6">
-          {emailAuthEnabled ? (
-            <div className="flex items-start gap-3 rounded-xl bg-teal-50 px-3 py-2.5 text-xs text-teal-800">
-              <Mail className="mt-0.5 h-4 w-4 shrink-0" />
-              <p>
-                <span className="font-semibold">Real email auth is on.</span> Password resets and
-                signup confirmations go to your inbox.
-              </p>
-            </div>
-          ) : (
-            <div className="flex items-start gap-3 rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <p className="font-semibold">Email not configured</p>
-                <p className="mt-0.5 opacity-90">
-                  Add <code className="rounded bg-white/80 px-1">VITE_SUPABASE_URL</code> and{' '}
-                  <code className="rounded bg-white/80 px-1">VITE_SUPABASE_ANON_KEY</code> (see{' '}
-                  <code className="rounded bg-white/80 px-1">supabase/README.md</code>). Demo:{' '}
-                  admin@dynamicrisksafety.com / AdminPass123!
-                </p>
-              </div>
-            </div>
-          )}
           <Field label="Email">
             <Input
               type="email"
@@ -421,16 +399,10 @@ export function SignUpModal({
           <div className="sm:col-span-2 flex items-start gap-3 rounded-xl bg-navy-900/5 px-3 py-2.5 text-xs text-slate-600">
             <Users className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" />
             <p>
-              After signup{emailAuthEnabled ? ' and email confirmation' : ''}, create a crew or enter a{' '}
+              After signup and email confirmation, create a crew or enter a{' '}
               <strong>join code</strong> to participate in shared tailgates and personal FLHAs.
             </p>
           </div>
-          {!emailAuthEnabled && (
-            <div className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              Supabase is not configured — accounts stay on this device only. See{' '}
-              <code className="rounded bg-white px-1">supabase/README.md</code>.
-            </div>
-          )}
           <Field label="Full name" className="sm:col-span-1">
             <Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="name" />
           </Field>

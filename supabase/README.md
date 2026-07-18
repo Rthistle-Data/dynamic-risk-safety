@@ -68,12 +68,14 @@ Use your company domain (e.g. `noreply@dynamicrisksafety.com`) after DNS verific
 
 ## 6. Railway / production env
 
-In Railway service **Variables**:
+In Railway service **Variables** (must exist **before** deploy — Vite bakes them into the JS bundle at **build** time):
 
 - `VITE_SUPABASE_URL`  
 - `VITE_SUPABASE_ANON_KEY`  
 
-Rebuild after changing env vars (Vite inlines them at build time).
+The Dockerfile declares these as `ARG`/`ENV` so Docker builds receive them. After adding or changing vars, trigger a **redeploy / rebuild** (not just a restart).
+
+Also set Supabase **Site URL** and **Redirect URLs** to your Railway domain (e.g. `https://your-app.up.railway.app/**`).
 
 ## Local fallback
 
