@@ -425,7 +425,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       },
     ])
     toast.success(
-      `Loaded sample: ${sampleF.length} FLHAs, ${sampleI.length} incidents, ${sampleInsp.length} inspections`
+      `Loaded sample: ${sampleF.length} FLHAs (~6 mo), ${sampleI.length} incidents, ${sampleInsp.length} inspections`
     )
   }, [])
 
