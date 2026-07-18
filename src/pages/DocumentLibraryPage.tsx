@@ -14,6 +14,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Input, Select, Field } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
+import { Modal } from '@/components/ui/Modal'
 import { useData } from '@/context/DataContext'
 import { useAuth } from '@/context/AuthContext'
 import {
@@ -28,9 +29,22 @@ import { toast } from 'sonner'
 
 type Tab = 'toc' | 'tailgates' | 'manuals' | 'uploads' | 'resources'
 
-function openDoc(doc: { href: string; dataUrl?: string; title: string }) {
+type ViewerDoc = {
+  title: string
+  href: string
+  dataUrl?: string
+  docxHref?: string
+  fileName?: string
+}
+
+function isPdfUrl(url: string) {
+  return /\.pdf($|\?)/i.test(url) || url.startsWith('data:application/pdf')
+}
+
+/** Open in-app when PDF; otherwise new tab (Word still available as secondary download). */
+function preferInAppPdf(doc: ViewerDoc) {
   const url = doc.dataUrl || doc.href
-  window.open(url, '_blank', 'noopener,noreferrer')
+  return isPdfUrl(url)
 }
 
 function fileSizeLabel(bytes: number) {
@@ -56,10 +70,19 @@ export function DocumentLibraryPage() {
   const [tab, setTab] = useState<Tab>('toc')
   const [q, setQ] = useState('')
   const [selectedTopic, setSelectedTopic] = useState<TailgateTopic | null>(null)
+  const [viewer, setViewer] = useState<ViewerDoc | null>(null)
   const [uploadCategory, setUploadCategory] = useState<LibraryDocCategory>('Work Procedure')
   const [dragOver, setDragOver] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const folderInputRef = useRef<HTMLInputElement>(null)
+
+  const openDoc = (doc: ViewerDoc) => {
+    if (preferInAppPdf(doc)) {
+      setViewer(doc)
+      return
+    }
+    window.open(doc.dataUrl || doc.href, '_blank', 'noopener,noreferrer')
+  }
 
   const sections = useMemo(() => topicsBySection(), [])
 
@@ -164,9 +187,16 @@ export function DocumentLibraryPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => openDoc({ href: TAILGATE_TOC_FILE.href, title: TAILGATE_TOC_FILE.title })}
+            onClick={() =>
+              openDoc({
+                href: TAILGATE_TOC_FILE.href,
+                title: TAILGATE_TOC_FILE.title,
+                docxHref: TAILGATE_TOC_FILE.docxHref,
+                fileName: TAILGATE_TOC_FILE.fileName,
+              })
+            }
           >
-            <Download className="h-4 w-4" /> TOC file
+            <FileText className="h-4 w-4" /> TOC (PDF)
           </Button>
           <Button size="sm" onClick={() => fileInputRef.current?.click()}>
             <Upload className="h-4 w-4" /> Upload files
@@ -271,7 +301,7 @@ export function DocumentLibraryPage() {
           <Card>
             <CardHeader
               title="DRS Tailgate Topic Library"
-              description="Part 1 — 46 topics. Click any title to open the topic document."
+              description="Part 1 — 46 topics. Click any title to read the PDF in your browser (no Word required)."
             />
             <CardContent className="space-y-6">
               {sections.map((sec) => (
@@ -287,12 +317,15 @@ export function DocumentLibraryPage() {
                       <li key={t.id}>
                         <a
                           href={t.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
                           onClick={(e) => {
                             e.preventDefault()
                             setSelectedTopic(t)
-                            openDoc(t)
+                            openDoc({
+                              title: `${t.code} — ${t.title}`,
+                              href: t.href,
+                              docxHref: t.docxHref,
+                              fileName: t.fileName,
+                            })
                           }}
                           className="flex items-start gap-3 px-3 py-2.5 transition hover:bg-teal-50/60"
                         >
@@ -304,6 +337,9 @@ export function DocumentLibraryPage() {
                             </span>
                             <span className="mt-0.5 block text-xs text-slate-500 line-clamp-1">
                               {t.summary}
+                            </span>
+                            <span className="mt-1 inline-flex items-center rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-700">
+                              PDF
                             </span>
                           </span>
                           <ExternalLink className="mt-1 h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -347,10 +383,26 @@ export function DocumentLibraryPage() {
                   <Button
                     className="mt-3 w-full"
                     size="sm"
-                    onClick={() => openDoc(selectedTopic)}
+                    onClick={() =>
+                      openDoc({
+                        title: `${selectedTopic.code} — ${selectedTopic.title}`,
+                        href: selectedTopic.href,
+                        docxHref: selectedTopic.docxHref,
+                        fileName: selectedTopic.fileName,
+                      })
+                    }
                   >
-                    <Download className="h-4 w-4" /> Open document
+                    <FileText className="h-4 w-4" /> Read PDF
                   </Button>
+                  {selectedTopic.docxHref && (
+                    <a
+                      href={selectedTopic.docxHref}
+                      download
+                      className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-50 hover:text-navy-800"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download Word (.docx)
+                    </a>
+                  )}
                 </CardContent>
               </Card>
             )}
@@ -383,20 +435,27 @@ export function DocumentLibraryPage() {
                   t.code.toLowerCase().includes(q.toLowerCase())
               )
               .map((t) => (
-                <a
+                <button
                   key={t.id}
-                  href={t.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-md"
+                  type="button"
+                  onClick={() =>
+                    openDoc({
+                      title: `${t.code} — ${t.title}`,
+                      href: t.href,
+                      docxHref: t.docxHref,
+                      fileName: t.fileName,
+                    })
+                  }
+                  className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-md"
                 >
-                  <div className="mb-2 flex items-center justify-between">
+                  <div className="mb-2 flex items-center justify-between gap-2">
                     <Badge variant="outline">{t.code}</Badge>
-                    <span className="text-[10px] font-medium text-slate-400">Sec {t.sectionNumber}</span>
+                    <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-red-700">PDF</span>
                   </div>
                   <p className="font-semibold text-navy-900">{t.title}</p>
                   <p className="mt-1 text-xs text-slate-500 line-clamp-2">{t.summary}</p>
-                </a>
+                  <p className="mt-2 text-[10px] font-medium text-teal-700">Tap to read in browser →</p>
+                </button>
               ))
           )}
         </div>
@@ -413,7 +472,12 @@ export function DocumentLibraryPage() {
             ) : (
               <ul className="divide-y divide-slate-50">
                 {filteredManuals.map((d) => (
-                  <DocRow key={d.id} doc={d} onRemove={d.source === 'upload' ? removeDocument : undefined} />
+                  <DocRow
+                    key={d.id}
+                    doc={d}
+                    onOpen={openDoc}
+                    onRemove={d.source === 'upload' ? removeDocument : undefined}
+                  />
                 ))}
               </ul>
             )}
@@ -435,7 +499,7 @@ export function DocumentLibraryPage() {
             ) : (
               <ul className="divide-y divide-slate-50">
                 {filteredUploads.map((d) => (
-                  <DocRow key={d.id} doc={d} onRemove={removeDocument} />
+                  <DocRow key={d.id} doc={d} onOpen={openDoc} onRemove={removeDocument} />
                 ))}
               </ul>
             )}
@@ -474,15 +538,61 @@ export function DocumentLibraryPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* In-app PDF reader — works on PC and phone without Microsoft Word */}
+      <Modal
+        open={!!viewer}
+        onClose={() => setViewer(null)}
+        title={viewer?.title}
+        description="Browser-readable PDF · no Word required"
+        size="full"
+      >
+        {viewer && (
+          <div className="flex h-[min(78vh,820px)] flex-col">
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2">
+              <Button
+                size="sm"
+                variant="soft"
+                onClick={() => window.open(viewer.dataUrl || viewer.href, '_blank', 'noopener,noreferrer')}
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> Open in new tab
+              </Button>
+              <a
+                href={viewer.dataUrl || viewer.href}
+                download={viewer.fileName}
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-navy-900 shadow-sm hover:bg-slate-50"
+              >
+                <Download className="h-3.5 w-3.5" /> Download PDF
+              </a>
+              {viewer.docxHref && (
+                <a
+                  href={viewer.docxHref}
+                  download
+                  className="inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-slate-500 hover:bg-slate-50 hover:text-navy-800"
+                >
+                  Word (.docx)
+                </a>
+              )}
+            </div>
+            <iframe
+              title={viewer.title}
+              src={viewer.dataUrl || viewer.href}
+              className="min-h-0 w-full flex-1 bg-slate-100"
+            />
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }
 
 function DocRow({
   doc,
+  onOpen,
   onRemove,
 }: {
   doc: LibraryDocument
+  onOpen: (doc: ViewerDoc) => void
   onRemove?: (id: string) => void
 }) {
   return (
@@ -500,8 +610,22 @@ function DocRow({
         </p>
       </div>
       <Badge variant="outline">{doc.category}</Badge>
-      <Button size="sm" variant="soft" onClick={() => openDoc(doc)}>
-        <Download className="h-3.5 w-3.5" /> Open
+      {/\.pdf$/i.test(doc.fileName) && (
+        <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-red-700">PDF</span>
+      )}
+      <Button
+        size="sm"
+        variant="soft"
+        onClick={() =>
+          onOpen({
+            title: doc.title,
+            href: doc.href,
+            dataUrl: doc.dataUrl,
+            fileName: doc.fileName,
+          })
+        }
+      >
+        <FileText className="h-3.5 w-3.5" /> {/\.pdf$/i.test(doc.fileName) ? 'Read PDF' : 'Open'}
       </Button>
       {onRemove && (
         <Button size="sm" variant="ghost" onClick={() => onRemove(doc.id)} aria-label="Remove">

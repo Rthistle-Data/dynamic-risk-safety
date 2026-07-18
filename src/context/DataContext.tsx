@@ -160,11 +160,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [documents, setDocuments] = useState<LibraryDocument[]>(() => {
     const stored = loadJSON<LibraryDocument[] | null>(STORAGE_KEYS.documents, null)
     if (stored && stored.length > 0) {
-      // Merge any new seeded docs not already present
       const seeded = buildSeededDocuments()
-      const byId = new Map(stored.map((d) => [d.id, d]))
+      // Prefer latest seeded metadata (e.g. PDF hrefs) for seeded IDs; keep user uploads
+      const byId = new Map<string, LibraryDocument>()
+      for (const d of stored) {
+        if (d.source === 'upload') byId.set(d.id, d)
+      }
       for (const s of seeded) {
-        if (!byId.has(s.id)) byId.set(s.id, s)
+        byId.set(s.id, s)
       }
       return Array.from(byId.values())
     }
