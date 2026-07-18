@@ -28,6 +28,16 @@ Upload Center → **FLHA** or **Incident** → drop PDF/DOCX/images/CSV → **Ex
 - Server route: `POST /api/extract` (Node, key never shipped to the browser)
 - Env: `XAI_API_KEY` from [console.x.ai](https://console.x.ai) (optional `XAI_MODEL`, default `grok-4.5`)
 - Production start: `npm start` → serves `dist` + API on `$PORT`
+- **Trial** plans: simulated extraction only
+- **Professional / Enterprise**: real SpaceXAI + durable file storage
+
+### Railway volume (Pro/Enterprise uploads)
+
+1. Railway service → **Volumes** → add volume, mount path **`/data`**
+2. Optional env: `STORAGE_PATH=/data/uploads` (default in production)
+3. Uploads for Pro/Enterprise users are written under that path and served at `/api/files/:id`
+
+Locally, files land in `./data/uploads` when the API server is running.
 
 ## Real email auth (Supabase)
 

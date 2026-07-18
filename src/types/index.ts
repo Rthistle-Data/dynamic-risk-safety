@@ -113,6 +113,9 @@ export interface FLHARecord {
   notes?: string
   source: 'form' | 'upload' | 'sample'
   fileName?: string
+  /** Link to volume-stored source file */
+  storageHref?: string
+  storageId?: string
   /** Submitting crew member */
   userId?: string
   userName?: string
@@ -141,6 +144,8 @@ export interface IncidentRecord {
   openActions: number
   source: 'form' | 'upload' | 'sample'
   fileName?: string
+  storageHref?: string
+  storageId?: string
   createdAt: string
   updatedAt: string
 }
@@ -163,6 +168,10 @@ export interface UploadHistoryItem {
   recordsCreated: number
   uploadedAt: string
   size: string
+  /** `/api/files/:id` when saved to Railway volume */
+  storageHref?: string
+  storageId?: string
+  storedOnVolume?: boolean
 }
 
 /** Uploaded or seeded safety document (manual, procedure, tailgate file) */
@@ -188,6 +197,9 @@ export interface LibraryDocument {
   topicCode?: string
   uploadedAt: string
   uploadedBy?: string
+  /** Server volume file id when persisted on Railway storage */
+  storageId?: string
+  storedOnVolume?: boolean
 }
 
 export interface SafetyInsight {

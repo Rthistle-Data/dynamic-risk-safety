@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
 import { useData } from '@/context/DataContext'
 import { useAuth } from '@/context/AuthContext'
+import { canUseVolumeStorage, uploadFileToVolume } from '@/lib/fileStorage'
 import {
   RESOURCE_DIRECTORY,
   TAILGATE_TOC_FILE,
@@ -119,6 +120,7 @@ export function DocumentLibraryPage() {
     const list = Array.from(files)
     if (!list.length) return
     let n = 0
+    let onVolume = 0
     for (const file of list) {
       if (!/\.(pdf|docx?|xlsx?|png|jpe?g|txt)$/i.test(file.name)) {
         toast.error(`Skipped unsupported file: ${file.name}`)
@@ -132,19 +134,50 @@ export function DocumentLibraryPage() {
             ? 'Safety Manual'
             : uploadCategory)
 
-      const dataUrl = await readAsDataUrl(file)
-      const objectUrl = URL.createObjectURL(file)
+      let storageId: string | undefined
+      let storageHref: string | undefined
+      let storedOnVolume = false
+      if (user && canUseVolumeStorage(user)) {
+        try {
+          const stored = await uploadFileToVolume(file, {
+            user,
+            category:
+              cat === 'Safety Manual'
+                ? 'Manual'
+                : cat === 'Work Procedure'
+                  ? 'Work Procedure'
+                  : cat === 'Tailgate Topic'
+                    ? 'Tailgate'
+                    : 'Other',
+          })
+          storageId = stored.id
+          storageHref = stored.href
+          storedOnVolume = true
+          onVolume++
+        } catch (e) {
+          toast.message(
+            `${file.name}: volume save failed — ${e instanceof Error ? e.message : 'error'}`
+          )
+        }
+      }
+
+      const dataUrl = storedOnVolume ? undefined : await readAsDataUrl(file)
+      const objectUrl = storedOnVolume ? storageHref! : URL.createObjectURL(file)
 
       addDocument({
-        title: file.name.replace(/\.[^.]+$/, '').replace(/[_-]/g, ' '),
+        title: file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '),
         fileName: file.name,
         category: cat,
-        description: `Uploaded by ${user?.name || 'user'}`,
-        href: dataUrl || objectUrl,
+        description: storedOnVolume
+          ? `Stored on Railway volume by ${user?.name || 'user'}`
+          : `Uploaded by ${user?.name || 'user'}`,
+        href: storageHref || dataUrl || objectUrl,
         dataUrl,
         size: fileSizeLabel(file.size),
         uploadedBy: user?.name,
         source: 'upload',
+        storageId,
+        storedOnVolume,
       })
       addUpload({
         fileName: file.name,
@@ -160,10 +193,16 @@ export function DocumentLibraryPage() {
         status: 'completed',
         recordsCreated: 1,
         size: fileSizeLabel(file.size),
+        storageId,
+        storageHref,
+        storedOnVolume,
       })
       n++
     }
-    if (n) toast.success(`Added ${n} document(s) to the library`)
+    if (n)
+      toast.success(
+        `Added ${n} document(s)${onVolume ? ` · ${onVolume} saved to Railway volume` : ''}`
+      )
   }
 
   const tabs: { id: Tab; label: string }[] = [

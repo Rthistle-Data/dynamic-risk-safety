@@ -26,6 +26,7 @@ import {
   type ExtractedIncident,
 } from '@/lib/aiExtract'
 import { canUseRealAI } from '@/lib/plans'
+import { canUseVolumeStorage, getStorageStatus, uploadFileToVolume } from '@/lib/fileStorage'
 
 type Tab = 'flha' | 'incident' | 'manual' | 'tailgate'
 
@@ -152,10 +153,13 @@ export function UploadCenterPage() {
     configured: false,
   })
   const [progress, setProgress] = useState('')
+  const [volumeOk, setVolumeOk] = useState(false)
   const realAiAllowed = canUseRealAI(user)
+  const volumeAllowed = canUseVolumeStorage(user)
 
   useEffect(() => {
     void getExtractStatus().then(setAiStatus)
+    void getStorageStatus().then((s) => setVolumeOk(Boolean(s.writable)))
   }, [])
 
   const onDrop = useCallback((e: React.DragEvent) => {
@@ -176,10 +180,40 @@ export function UploadCenterPage() {
     setProcessing(true)
     let created = 0
     let failed = 0
+    let storedCount = 0
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i]!
       setProgress(`Processing ${i + 1}/${files.length}: ${file.name}`)
+
+      // Durable volume storage for Pro / Enterprise / platform admin
+      let storageId: string | undefined
+      let storageHref: string | undefined
+      let storedOnVolume = false
+      if (volumeAllowed && user) {
+        try {
+          const stored = await uploadFileToVolume(file, {
+            user,
+            category:
+              tab === 'flha'
+                ? 'FLHA'
+                : tab === 'incident'
+                  ? 'Incident'
+                  : tab === 'tailgate'
+                    ? 'Tailgate'
+                    : 'Manual',
+          })
+          storageId = stored.id
+          storageHref = stored.href
+          storedOnVolume = true
+          storedCount++
+        } catch (e) {
+          console.warn('Volume store failed', e)
+          toast.message(
+            `${file.name}: could not save to volume — ${e instanceof Error ? e.message : 'storage error'}`
+          )
+        }
+      }
 
       if (tab === 'manual' || tab === 'tailgate') {
         const libCat: LibraryDocCategory =
@@ -188,18 +222,22 @@ export function UploadCenterPage() {
             : file.name.toLowerCase().includes('procedure')
               ? 'Work Procedure'
               : 'Safety Manual'
-        const dataUrl = await readAsDataUrl(file)
-        const objectUrl = URL.createObjectURL(file)
+        const dataUrl = storedOnVolume ? undefined : await readAsDataUrl(file)
+        const objectUrl = storedOnVolume ? storageHref! : URL.createObjectURL(file)
         addDocument({
           title: file.name.replace(/\.[^.]+$/, '').replace(/[_-]/g, ' '),
           fileName: file.name,
           category: libCat,
-          description: `Uploaded via Upload Center by ${user?.name || 'user'}`,
-          href: dataUrl || objectUrl,
+          description: storedOnVolume
+            ? `Stored on Railway volume by ${user?.name || 'user'}`
+            : `Uploaded via Upload Center by ${user?.name || 'user'}`,
+          href: storageHref || dataUrl || objectUrl,
           dataUrl,
           size: fileSizeLabel(file.size),
           uploadedBy: user?.name,
           source: 'upload',
+          storageId,
+          storedOnVolume,
         })
         const upCat: UploadCategory =
           tab === 'tailgate' ? 'Tailgate' : libCat === 'Work Procedure' ? 'Work Procedure' : 'Manual'
@@ -210,12 +248,15 @@ export function UploadCenterPage() {
           status: 'completed',
           recordsCreated: 1,
           size: fileSizeLabel(file.size),
+          storageId,
+          storageHref,
+          storedOnVolume,
         })
         created++
         continue
       }
 
-      // FLHA / Incident — real AI for Pro/Enterprise (or platform admin); Trial uses simulation
+      // FLHA / Incident — real AI for Pro/Enterprise; Trial uses simulation
       try {
         if (realAiAllowed && aiStatus.configured) {
           const { record, model, confidence } = await extractWithAI(tab, file)
@@ -229,20 +270,24 @@ export function UploadCenterPage() {
               userEmail: user?.email,
               crewId: activeCrew?.id,
               crewName: activeCrew?.name,
+              storageId,
+              storageHref,
               notes:
                 (normalized.notes || '') +
                 (confidence != null ? ` · confidence ${(confidence * 100).toFixed(0)}%` : '') +
-                ` · ${model}`,
+                ` · ${model}` +
+                (storedOnVolume ? ' · saved to volume' : ''),
             })
           } else {
             const normalized = normalizeIncident(record as ExtractedIncident, file.name)
             addIncident({
               ...normalized,
               reportedBy: normalized.reportedBy || user?.name || 'AI extraction',
+              storageId,
+              storageHref,
             })
           }
         } else {
-          // Simulated extraction for Trial / Starter (or when API key missing)
           await new Promise((r) => setTimeout(r, 700 + Math.random() * 500))
           if (tab === 'flha') {
             const hazard = HAZARD_CATEGORIES[Math.floor(Math.random() * 8)]!
@@ -271,6 +316,8 @@ export function UploadCenterPage() {
               userEmail: user?.email,
               crewId: activeCrew?.id,
               crewName: activeCrew?.name,
+              storageId,
+              storageHref,
             })
           } else {
             addIncident({
@@ -288,6 +335,8 @@ export function UploadCenterPage() {
               openActions: 1,
               source: 'upload',
               fileName: file.name,
+              storageId,
+              storageHref,
             })
           }
         }
@@ -299,6 +348,9 @@ export function UploadCenterPage() {
           status: 'completed',
           recordsCreated: 1,
           size: fileSizeLabel(file.size),
+          storageId,
+          storageHref,
+          storedOnVolume,
         })
         created++
       } catch (err) {
@@ -310,6 +362,9 @@ export function UploadCenterPage() {
           status: 'failed',
           recordsCreated: 0,
           size: fileSizeLabel(file.size),
+          storageId,
+          storageHref,
+          storedOnVolume,
         })
         toast.error(`${file.name}: ${err instanceof Error ? err.message : 'Extraction failed'}`)
       }
@@ -319,10 +374,12 @@ export function UploadCenterPage() {
     setProgress('')
     setFiles([])
     if (tab === 'manual' || tab === 'tailgate') {
-      toast.success(`Added ${created} document(s) to the library`)
+      toast.success(
+        `Added ${created} document(s)${storedCount ? ` · ${storedCount} on volume` : ''}`
+      )
     } else if (created) {
       toast.success(
-        `AI extracted ${created} record(s)${failed ? ` · ${failed} failed` : ''}`
+        `Processed ${created} record(s)${storedCount ? ` · ${storedCount} saved to volume` : ''}${failed ? ` · ${failed} failed` : ''}`
       )
     } else if (failed) {
       toast.error(`Could not extract ${failed} file(s)`)
@@ -397,21 +454,22 @@ export function UploadCenterPage() {
             : 'border-slate-200 bg-slate-50 text-slate-700 dark:bg-slate-900 dark:text-slate-300'
         )}
       >
-        {realAiAllowed && aiStatus.configured ? (
+        {realAiAllowed ? (
           <p>
-            <span className="font-semibold">Real AI extraction (SpaceXAI)</span>
-            {aiStatus.model ? ` · ${aiStatus.model}` : ''} · PDF, DOCX, images, CSV
-          </p>
-        ) : realAiAllowed ? (
-          <p>
-            <span className="font-semibold">Enterprise / Pro plan.</span> Add server{' '}
-            <code className="rounded bg-white/80 px-1 dark:bg-slate-800">XAI_API_KEY</code> to enable
-            live SpaceXAI extraction.
+            <span className="font-semibold">Pro / Enterprise</span>
+            {aiStatus.configured
+              ? ` · SpaceXAI extraction${aiStatus.model ? ` (${aiStatus.model})` : ''}`
+              : ' · set XAI_API_KEY for live AI'}
+            {volumeAllowed
+              ? volumeOk
+                ? ' · uploads saved to Railway volume'
+                : ' · volume not writable yet (mount /data)'
+              : ''}
           </p>
         ) : (
           <p>
-            <span className="font-semibold">Trial plan — simulated extraction only.</span> Real
-            SpaceXAI document parsing is included on Professional / Enterprise.
+            <span className="font-semibold">Trial plan — simulated extraction only.</span> File
+            volume storage and real SpaceXAI parsing require Professional / Enterprise.
           </p>
         )}
       </div>
