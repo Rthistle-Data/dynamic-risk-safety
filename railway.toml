@@ -7,9 +7,9 @@ builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
 
 [deploy]
-# Intentionally no startCommand — Dockerfile CMD runs:
-#   serve -s dist -l tcp://0.0.0.0:${PORT}
-healthcheckPath = "/"
+# Dockerfile CMD: node server/index.mjs (SPA + /api/extract)
+# Runtime secrets: XAI_API_KEY (AI extraction), VITE_* baked at build
+healthcheckPath = "/api/health"
 healthcheckTimeout = 30
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 5

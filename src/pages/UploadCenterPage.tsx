@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { BookOpen, FileSpreadsheet, FileText, Image, Loader2, Sparkles, Upload, X } from 'lucide-react'
 import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -19,6 +19,12 @@ import type {
 import { formatDate } from '@/lib/utils'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import {
+  extractWithAI,
+  getExtractStatus,
+  type ExtractedFLHA,
+  type ExtractedIncident,
+} from '@/lib/aiExtract'
 
 type Tab = 'flha' | 'incident' | 'manual' | 'tailgate'
 
@@ -72,6 +78,65 @@ async function readAsDataUrl(file: File): Promise<string | undefined> {
   })
 }
 
+function clamp(n: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, Number.isFinite(n) ? n : min))
+}
+
+function normalizeFLHA(raw: ExtractedFLHA, fileName: string) {
+  const hazards = (raw.hazards || []).filter((h): h is HazardCategory =>
+    (HAZARD_CATEGORIES as string[]).includes(h)
+  )
+  const L = clamp(Number(raw.likelihood) || 3, 1, 5)
+  const S = clamp(Number(raw.severity) || 3, 1, 5)
+  return {
+    date: raw.date && /^\d{4}-\d{2}-\d{2}/.test(raw.date) ? raw.date.slice(0, 10) : new Date().toISOString().slice(0, 10),
+    location: raw.location || LOCATIONS[0],
+    task: raw.task || TASKS[0],
+    crew: raw.crew || '',
+    supervisor: raw.supervisor || '',
+    hazards: hazards.length ? hazards : (['Other'] as HazardCategory[]),
+    likelihood: L,
+    severity: S,
+    residualLikelihood: clamp(Number(raw.residualLikelihood) || Math.max(1, L - 1), 1, 5),
+    residualSeverity: clamp(Number(raw.residualSeverity) || Math.max(1, S - 1), 1, 5),
+    controls: raw.controls || '',
+    ppe: raw.ppe || 'Standard site PPE',
+    shift: (['Day', 'Evening', 'Night'].includes(raw.shift) ? raw.shift : 'Day') as
+      | 'Day'
+      | 'Evening'
+      | 'Night',
+    weather: raw.weather || '',
+    notes: raw.notes ? `${raw.notes} · AI: ${fileName}` : `AI extraction from ${fileName}`,
+    source: 'upload' as const,
+    fileName,
+  }
+}
+
+function normalizeIncident(raw: ExtractedIncident, fileName: string) {
+  const type = (INCIDENT_TYPES as string[]).includes(raw.type)
+    ? (raw.type as IncidentType)
+    : ('Near Miss' as IncidentType)
+  return {
+    date: raw.date && /^\d{4}-\d{2}-\d{2}/.test(raw.date) ? raw.date.slice(0, 10) : new Date().toISOString().slice(0, 10),
+    time: raw.time && /^\d{1,2}:\d{2}/.test(raw.time) ? raw.time.slice(0, 5) : '12:00',
+    location: raw.location || LOCATIONS[0],
+    type,
+    severity: clamp(Number(raw.severity) || 3, 1, 5),
+    description: raw.description || `Extracted from ${fileName}`,
+    rootCause: raw.rootCause || '',
+    immediateActions: raw.immediateActions || '',
+    correctiveActions: raw.correctiveActions || '',
+    status: (['Open', 'Under Investigation', 'Corrective Actions', 'Closed'].includes(raw.status)
+      ? raw.status
+      : 'Open') as 'Open' | 'Under Investigation' | 'Corrective Actions' | 'Closed',
+    reportedBy: raw.reportedBy || 'AI extraction',
+    injuredParty: raw.injuredParty || '',
+    openActions: clamp(Number(raw.openActions) || 1, 0, 20),
+    source: 'upload' as const,
+    fileName,
+  }
+}
+
 export function UploadCenterPage() {
   const { addFLHA, addIncident, addUpload, addDocument, loadSampleData, uploads } = useData()
   const { user, activeCrew } = useAuth()
@@ -82,15 +147,23 @@ export function UploadCenterPage() {
   const [processing, setProcessing] = useState(false)
   const [files, setFiles] = useState<File[]>([])
   const [wizard, setWizard] = useState<FormWizardKind | null>(null)
+  const [aiStatus, setAiStatus] = useState<{ configured: boolean; model?: string }>({
+    configured: false,
+  })
+  const [progress, setProgress] = useState('')
+
+  useEffect(() => {
+    void getExtractStatus().then(setAiStatus)
+  }, [])
 
   const onDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
     setDragOver(false)
     const list = Array.from(e.dataTransfer.files).filter((f) =>
-      /\.(pdf|png|jpe?g|csv|xlsx?|docx?)$/i.test(f.name)
+      /\.(pdf|png|jpe?g|webp|gif|csv|txt|xlsx?|docx?)$/i.test(f.name)
     )
     if (list.length) setFiles((prev) => [...prev, ...list])
-    else toast.error('Supported: PDF, images, CSV, XLSX, DOC/DOCX')
+    else toast.error('Supported: PDF, images, CSV, TXT, XLSX, DOC/DOCX')
   }, [])
 
   const processFiles = async () => {
@@ -99,71 +172,14 @@ export function UploadCenterPage() {
       return
     }
     setProcessing(true)
-    // PRODUCTION: Send files to AI document parsing service + S3 / Supabase Storage
-    await new Promise((r) => setTimeout(r, 1000))
-
     let created = 0
-    for (const file of files) {
-      if (tab === 'flha') {
-        const hazard = HAZARD_CATEGORIES[Math.floor(Math.random() * 8)]
-        const L = 2 + Math.floor(Math.random() * 3)
-        const S = 2 + Math.floor(Math.random() * 3)
-        addFLHA({
-          date: new Date().toISOString().slice(0, 10),
-          location: LOCATIONS[Math.floor(Math.random() * LOCATIONS.length)],
-          task: TASKS[Math.floor(Math.random() * TASKS.length)],
-          crew: 'Extracted Crew',
-          supervisor: 'Field Supervisor',
-          hazards: [hazard],
-          likelihood: L,
-          severity: S,
-          residualLikelihood: Math.max(1, L - 1),
-          residualSeverity: Math.max(1, S - 1),
-          controls: 'Controls extracted from uploaded document (simulated AI)',
-          ppe: 'Standard site PPE',
-          shift: 'Day',
-          weather: 'As documented',
-          notes: `AI extraction from ${file.name}`,
-          source: 'upload',
-          fileName: file.name,
-        })
-        created++
-        addUpload({
-          fileName: file.name,
-          fileType: file.name.split('.').pop()?.toUpperCase() || 'FILE',
-          category: 'FLHA',
-          status: 'completed',
-          recordsCreated: 1,
-          size: fileSizeLabel(file.size),
-        })
-      } else if (tab === 'incident') {
-        addIncident({
-          date: new Date().toISOString().slice(0, 10),
-          time: '12:00',
-          location: LOCATIONS[Math.floor(Math.random() * LOCATIONS.length)],
-          type: INCIDENT_TYPES[Math.floor(Math.random() * 4)],
-          severity: 2 + Math.floor(Math.random() * 3),
-          description: `Simulated extraction from ${file.name}`,
-          rootCause: 'Pending full investigation',
-          immediateActions: 'Scene secured; report logged',
-          correctiveActions: 'To be assigned',
-          status: 'Open',
-          reportedBy: 'Upload extraction',
-          openActions: 1,
-          source: 'upload',
-          fileName: file.name,
-        })
-        created++
-        addUpload({
-          fileName: file.name,
-          fileType: file.name.split('.').pop()?.toUpperCase() || 'FILE',
-          category: 'Incident',
-          status: 'completed',
-          recordsCreated: 1,
-          size: fileSizeLabel(file.size),
-        })
-      } else {
-        // Manual / work procedure / tailgate document library ingest
+    let failed = 0
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]!
+      setProgress(`Processing ${i + 1}/${files.length}: ${file.name}`)
+
+      if (tab === 'manual' || tab === 'tailgate') {
         const libCat: LibraryDocCategory =
           tab === 'tailgate'
             ? 'Tailgate Topic'
@@ -194,15 +210,76 @@ export function UploadCenterPage() {
           size: fileSizeLabel(file.size),
         })
         created++
+        continue
+      }
+
+      // FLHA / Incident — real AI when configured
+      try {
+        if (!aiStatus.configured) {
+          throw new Error(
+            'AI not configured. Set XAI_API_KEY on the server and restart (see .env.example).'
+          )
+        }
+
+        const { record, model, confidence } = await extractWithAI(tab, file)
+
+        if (tab === 'flha') {
+          const normalized = normalizeFLHA(record as ExtractedFLHA, file.name)
+          addFLHA({
+            ...normalized,
+            userId: user?.id,
+            userName: user?.name || normalized.supervisor,
+            userEmail: user?.email,
+            crewId: activeCrew?.id,
+            crewName: activeCrew?.name,
+            notes:
+              (normalized.notes || '') +
+              (confidence != null ? ` · confidence ${(confidence * 100).toFixed(0)}%` : '') +
+              ` · ${model}`,
+          })
+        } else {
+          const normalized = normalizeIncident(record as ExtractedIncident, file.name)
+          addIncident({
+            ...normalized,
+            reportedBy: normalized.reportedBy || user?.name || 'AI extraction',
+          })
+        }
+
+        addUpload({
+          fileName: file.name,
+          fileType: file.name.split('.').pop()?.toUpperCase() || 'FILE',
+          category: tab === 'flha' ? 'FLHA' : 'Incident',
+          status: 'completed',
+          recordsCreated: 1,
+          size: fileSizeLabel(file.size),
+        })
+        created++
+      } catch (err) {
+        failed++
+        addUpload({
+          fileName: file.name,
+          fileType: file.name.split('.').pop()?.toUpperCase() || 'FILE',
+          category: tab === 'flha' ? 'FLHA' : 'Incident',
+          status: 'failed',
+          recordsCreated: 0,
+          size: fileSizeLabel(file.size),
+        })
+        toast.error(`${file.name}: ${err instanceof Error ? err.message : 'Extraction failed'}`)
       }
     }
+
     setProcessing(false)
+    setProgress('')
     setFiles([])
-    toast.success(
-      tab === 'manual' || tab === 'tailgate'
-        ? `Added ${created} document(s) to the library`
-        : `Processed ${created} record(s) into the central store`
-    )
+    if (tab === 'manual' || tab === 'tailgate') {
+      toast.success(`Added ${created} document(s) to the library`)
+    } else if (created) {
+      toast.success(
+        `AI extracted ${created} record(s)${failed ? ` · ${failed} failed` : ''}`
+      )
+    } else if (failed) {
+      toast.error(`Could not extract ${failed} file(s)`)
+    }
   }
 
   const submitFLHA = (e: React.FormEvent) => {
@@ -249,7 +326,7 @@ export function UploadCenterPage() {
         <div>
           <h2 className="text-lg font-bold text-navy-900">Upload Center</h2>
           <p className="text-sm text-slate-500">
-            Ingest FLHAs, incidents, safety manuals, work procedures, and tailgate documents.
+            AI extraction (SpaceXAI) for FLHAs and incidents · manuals and tailgate docs to the library.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -263,6 +340,29 @@ export function UploadCenterPage() {
             <Sparkles className="h-4 w-4" /> Load Sample Dataset
           </Button>
         </div>
+      </div>
+
+      <div
+        className={cn(
+          'rounded-xl border px-4 py-3 text-sm',
+          aiStatus.configured
+            ? 'border-teal-200 bg-teal-50 text-teal-900'
+            : 'border-amber-200 bg-amber-50 text-amber-950'
+        )}
+      >
+        {aiStatus.configured ? (
+          <p>
+            <span className="font-semibold">AI extraction ready</span>
+            {aiStatus.model ? ` · model ${aiStatus.model}` : ''} · PDF, DOCX, images, CSV supported
+          </p>
+        ) : (
+          <p>
+            <span className="font-semibold">AI not connected.</span> Set{' '}
+            <code className="rounded bg-white/80 px-1">XAI_API_KEY</code> for the API server and run{' '}
+            <code className="rounded bg-white/80 px-1">npm run dev</code> (or deploy with the key on
+            Railway).
+          </p>
+        )}
       </div>
 
       <div className="flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
@@ -288,7 +388,6 @@ export function UploadCenterPage() {
         ))}
       </div>
 
-      {/* Dropzone */}
       <Card>
         <CardContent className="p-6">
           <div
@@ -319,15 +418,15 @@ export function UploadCenterPage() {
             </p>
             <p className="mt-1 text-sm text-slate-500">
               {tab === 'manual' || tab === 'tailgate'
-                ? 'PDF, DOC, DOCX · added to Document Library (use folder picker for bulk tailgates)'
-                : 'PDF, PNG, JPG, CSV, XLSX · simulated AI extraction'}
+                ? 'PDF, DOC, DOCX · Document Library'
+                : 'PDF, PNG, JPG, DOCX, CSV · SpaceXAI structured extraction'}
             </p>
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
               <label>
                 <input
                   type="file"
                   multiple
-                  accept=".pdf,.png,.jpg,.jpeg,.csv,.xlsx,.xls,.doc,.docx"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.csv,.txt,.xlsx,.xls,.doc,.docx"
                   className="hidden"
                   onChange={(e) => {
                     if (e.target.files) setFiles((prev) => [...prev, ...Array.from(e.target.files!)])
@@ -360,7 +459,10 @@ export function UploadCenterPage() {
           {files.length > 0 && (
             <div className="mt-4 space-y-2">
               {files.map((f, i) => (
-                <div key={`${f.name}-${i}`} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2">
+                <div
+                  key={`${f.name}-${i}`}
+                  className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2"
+                >
                   {f.name.match(/pdf/i) ? (
                     <FileText className="h-4 w-4 text-red-500" />
                   ) : f.name.match(/xlsx?|csv/i) ? (
@@ -368,18 +470,28 @@ export function UploadCenterPage() {
                   ) : (
                     <Image className="h-4 w-4 text-blue-500" />
                   )}
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-navy-900">{f.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-navy-900">
+                    {f.name}
+                  </span>
                   <span className="text-xs text-slate-400">{Math.round(f.size / 1024)} KB</span>
-                  <button type="button" onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))} className="text-slate-400 hover:text-red-500">
+                  <button
+                    type="button"
+                    onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
+                    className="text-slate-400 hover:text-red-500"
+                  >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
               ))}
+              {progress && <p className="text-xs font-medium text-teal-700">{progress}</p>}
               <Button onClick={processFiles} disabled={processing} className="w-full sm:w-auto">
                 {processing ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Processing with AI…
+                    <Loader2 className="h-4 w-4 animate-spin" />{' '}
+                    {tab === 'flha' || tab === 'incident' ? 'Extracting with AI…' : 'Uploading…'}
                   </>
+                ) : tab === 'flha' || tab === 'incident' ? (
+                  'Extract with AI'
                 ) : (
                   'Process Upload'
                 )}
@@ -389,153 +501,234 @@ export function UploadCenterPage() {
         </CardContent>
       </Card>
 
-      {/* Structured form — FLHA / Incident only */}
       {(tab === 'flha' || tab === 'incident') && (
-      <Card>
-        <CardHeader
-          title={tab === 'flha' ? 'Structured FLHA entry' : 'Structured incident investigation'}
-          description="Primary entry method or fallback when uploads need manual correction — also available as mobile wizard"
-        />
-        <CardContent>
-          {tab === 'flha' ? (
-            <form onSubmit={submitFLHA} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Field label="Date">
-                <Input type="date" required value={flha.date} onChange={(e) => setFLHA({ ...flha, date: e.target.value })} />
-              </Field>
-              <Field label="Location">
-                <Select value={flha.location} onChange={(e) => setFLHA({ ...flha, location: e.target.value as Location })}>
-                  {LOCATIONS.map((l) => (
-                    <option key={l} value={l}>{l}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Task">
-                <Select value={flha.task} onChange={(e) => setFLHA({ ...flha, task: e.target.value })}>
-                  {TASKS.map((t) => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Crew">
-                <Input value={flha.crew} onChange={(e) => setFLHA({ ...flha, crew: e.target.value })} placeholder="Crew name" />
-              </Field>
-              <Field label="Supervisor">
-                <Input value={flha.supervisor} onChange={(e) => setFLHA({ ...flha, supervisor: e.target.value })} />
-              </Field>
-              <Field label="Shift">
-                <Select value={flha.shift} onChange={(e) => setFLHA({ ...flha, shift: e.target.value as 'Day' | 'Evening' | 'Night' })}>
-                  <option value="Day">Day</option>
-                  <option value="Evening">Evening</option>
-                  <option value="Night">Night</option>
-                </Select>
-              </Field>
-              <Field label="Likelihood (1–5)">
-                <Select value={flha.likelihood} onChange={(e) => setFLHA({ ...flha, likelihood: Number(e.target.value) })}>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>{n}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Severity (1–5)">
-                <Select value={flha.severity} onChange={(e) => setFLHA({ ...flha, severity: Number(e.target.value) })}>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>{n}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Weather">
-                <Input value={flha.weather} onChange={(e) => setFLHA({ ...flha, weather: e.target.value })} placeholder="e.g. Clear, 12°C" />
-              </Field>
-              <div className="sm:col-span-2 lg:col-span-3">
-                <p className="mb-2 text-xs font-semibold text-slate-600">Hazards (multi-select)</p>
-                <div className="flex flex-wrap gap-2">
-                  {HAZARD_CATEGORIES.map((h) => (
-                    <button
-                      key={h}
-                      type="button"
-                      onClick={() => toggleHazard(h)}
-                      className={cn(
-                        'rounded-full px-3 py-1 text-xs font-semibold ring-1 transition',
-                        flha.hazards.includes(h)
-                          ? 'bg-teal-600 text-white ring-teal-600'
-                          : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50'
-                      )}
-                    >
-                      {h}
-                    </button>
-                  ))}
+        <Card>
+          <CardHeader
+            title={tab === 'flha' ? 'Structured FLHA entry' : 'Structured incident investigation'}
+            description="Manual entry or fix fields after AI extraction"
+          />
+          <CardContent>
+            {tab === 'flha' ? (
+              <form onSubmit={submitFLHA} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <Field label="Date">
+                  <Input
+                    type="date"
+                    required
+                    value={flha.date}
+                    onChange={(e) => setFLHA({ ...flha, date: e.target.value })}
+                  />
+                </Field>
+                <Field label="Location">
+                  <Select
+                    value={flha.location}
+                    onChange={(e) => setFLHA({ ...flha, location: e.target.value as Location })}
+                  >
+                    {LOCATIONS.map((l) => (
+                      <option key={l} value={l}>
+                        {l}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Task">
+                  <Select value={flha.task} onChange={(e) => setFLHA({ ...flha, task: e.target.value })}>
+                    {TASKS.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Crew">
+                  <Input
+                    value={flha.crew}
+                    onChange={(e) => setFLHA({ ...flha, crew: e.target.value })}
+                    placeholder="Crew name"
+                  />
+                </Field>
+                <Field label="Supervisor">
+                  <Input
+                    value={flha.supervisor}
+                    onChange={(e) => setFLHA({ ...flha, supervisor: e.target.value })}
+                  />
+                </Field>
+                <Field label="Shift">
+                  <Select
+                    value={flha.shift}
+                    onChange={(e) =>
+                      setFLHA({ ...flha, shift: e.target.value as 'Day' | 'Evening' | 'Night' })
+                    }
+                  >
+                    <option value="Day">Day</option>
+                    <option value="Evening">Evening</option>
+                    <option value="Night">Night</option>
+                  </Select>
+                </Field>
+                <Field label="Likelihood (1–5)">
+                  <Select
+                    value={flha.likelihood}
+                    onChange={(e) => setFLHA({ ...flha, likelihood: Number(e.target.value) })}
+                  >
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Severity (1–5)">
+                  <Select
+                    value={flha.severity}
+                    onChange={(e) => setFLHA({ ...flha, severity: Number(e.target.value) })}
+                  >
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Weather">
+                  <Input
+                    value={flha.weather}
+                    onChange={(e) => setFLHA({ ...flha, weather: e.target.value })}
+                    placeholder="e.g. Clear, 12°C"
+                  />
+                </Field>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <p className="mb-2 text-xs font-semibold text-slate-600">Hazards (multi-select)</p>
+                  <div className="flex flex-wrap gap-2">
+                    {HAZARD_CATEGORIES.map((h) => (
+                      <button
+                        key={h}
+                        type="button"
+                        onClick={() => toggleHazard(h)}
+                        className={cn(
+                          'rounded-full px-3 py-1 text-xs font-semibold ring-1 transition',
+                          flha.hazards.includes(h)
+                            ? 'bg-teal-600 text-white ring-teal-600'
+                            : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50'
+                        )}
+                      >
+                        {h}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-              <Field label="Controls" className="sm:col-span-2 lg:col-span-3">
-                <Textarea value={flha.controls} onChange={(e) => setFLHA({ ...flha, controls: e.target.value })} placeholder="Hierarchy of controls applied…" />
-              </Field>
-              <Field label="PPE" className="sm:col-span-2">
-                <Input value={flha.ppe} onChange={(e) => setFLHA({ ...flha, ppe: e.target.value })} />
-              </Field>
-              <Field label="Notes">
-                <Input value={flha.notes} onChange={(e) => setFLHA({ ...flha, notes: e.target.value })} />
-              </Field>
-              <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
-                <Button type="submit">Add to Database</Button>
-                <Button type="button" variant="outline" onClick={() => setWizard('flha')}>
-                  Open step-by-step wizard
-                </Button>
-              </div>
-            </form>
-          ) : (
-            <form onSubmit={submitIncident} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Field label="Date">
-                <Input type="date" required value={incident.date} onChange={(e) => setIncident({ ...incident, date: e.target.value })} />
-              </Field>
-              <Field label="Time">
-                <Input type="time" value={incident.time} onChange={(e) => setIncident({ ...incident, time: e.target.value })} />
-              </Field>
-              <Field label="Type">
-                <Select value={incident.type} onChange={(e) => setIncident({ ...incident, type: e.target.value as IncidentType })}>
-                  {INCIDENT_TYPES.map((t) => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Location">
-                <Select value={incident.location} onChange={(e) => setIncident({ ...incident, location: e.target.value })}>
-                  {LOCATIONS.map((l) => (
-                    <option key={l} value={l}>{l}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Severity (1–5)">
-                <Select value={incident.severity} onChange={(e) => setIncident({ ...incident, severity: Number(e.target.value) })}>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>{n}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Reported by">
-                <Input value={incident.reportedBy} onChange={(e) => setIncident({ ...incident, reportedBy: e.target.value })} />
-              </Field>
-              <Field label="Description" className="sm:col-span-2 lg:col-span-3">
-                <Textarea required value={incident.description} onChange={(e) => setIncident({ ...incident, description: e.target.value })} />
-              </Field>
-              <Field label="Root cause" className="sm:col-span-2 lg:col-span-3">
-                <Textarea value={incident.rootCause} onChange={(e) => setIncident({ ...incident, rootCause: e.target.value })} />
-              </Field>
-              <Field label="Immediate actions" className="sm:col-span-2">
-                <Textarea value={incident.immediateActions} onChange={(e) => setIncident({ ...incident, immediateActions: e.target.value })} />
-              </Field>
-              <Field label="Corrective actions">
-                <Textarea value={incident.correctiveActions} onChange={(e) => setIncident({ ...incident, correctiveActions: e.target.value })} />
-              </Field>
-              <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
-                <Button type="submit">Add to Database</Button>
-                <Button type="button" variant="outline" onClick={() => setWizard('incident')}>
-                  Open step-by-step wizard
-                </Button>
-              </div>
-            </form>
-          )}
-        </CardContent>
-      </Card>
+                <Field label="Controls" className="sm:col-span-2 lg:col-span-3">
+                  <Textarea
+                    value={flha.controls}
+                    onChange={(e) => setFLHA({ ...flha, controls: e.target.value })}
+                    placeholder="Hierarchy of controls applied…"
+                  />
+                </Field>
+                <Field label="PPE" className="sm:col-span-2">
+                  <Input value={flha.ppe} onChange={(e) => setFLHA({ ...flha, ppe: e.target.value })} />
+                </Field>
+                <Field label="Notes">
+                  <Input value={flha.notes} onChange={(e) => setFLHA({ ...flha, notes: e.target.value })} />
+                </Field>
+                <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
+                  <Button type="submit">Add to Database</Button>
+                  <Button type="button" variant="outline" onClick={() => setWizard('flha')}>
+                    Open step-by-step wizard
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={submitIncident} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <Field label="Date">
+                  <Input
+                    type="date"
+                    required
+                    value={incident.date}
+                    onChange={(e) => setIncident({ ...incident, date: e.target.value })}
+                  />
+                </Field>
+                <Field label="Time">
+                  <Input
+                    type="time"
+                    value={incident.time}
+                    onChange={(e) => setIncident({ ...incident, time: e.target.value })}
+                  />
+                </Field>
+                <Field label="Type">
+                  <Select
+                    value={incident.type}
+                    onChange={(e) => setIncident({ ...incident, type: e.target.value as IncidentType })}
+                  >
+                    {INCIDENT_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Location">
+                  <Select
+                    value={incident.location}
+                    onChange={(e) => setIncident({ ...incident, location: e.target.value })}
+                  >
+                    {LOCATIONS.map((l) => (
+                      <option key={l} value={l}>
+                        {l}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Severity (1–5)">
+                  <Select
+                    value={incident.severity}
+                    onChange={(e) => setIncident({ ...incident, severity: Number(e.target.value) })}
+                  >
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Reported by">
+                  <Input
+                    value={incident.reportedBy}
+                    onChange={(e) => setIncident({ ...incident, reportedBy: e.target.value })}
+                  />
+                </Field>
+                <Field label="Description" className="sm:col-span-2 lg:col-span-3">
+                  <Textarea
+                    required
+                    value={incident.description}
+                    onChange={(e) => setIncident({ ...incident, description: e.target.value })}
+                  />
+                </Field>
+                <Field label="Root cause" className="sm:col-span-2 lg:col-span-3">
+                  <Textarea
+                    value={incident.rootCause}
+                    onChange={(e) => setIncident({ ...incident, rootCause: e.target.value })}
+                  />
+                </Field>
+                <Field label="Immediate actions" className="sm:col-span-2">
+                  <Textarea
+                    value={incident.immediateActions}
+                    onChange={(e) => setIncident({ ...incident, immediateActions: e.target.value })}
+                  />
+                </Field>
+                <Field label="Corrective actions">
+                  <Textarea
+                    value={incident.correctiveActions}
+                    onChange={(e) => setIncident({ ...incident, correctiveActions: e.target.value })}
+                  />
+                </Field>
+                <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
+                  <Button type="submit">Add to Database</Button>
+                  <Button type="button" variant="outline" onClick={() => setWizard('incident')}>
+                    Open step-by-step wizard
+                  </Button>
+                </div>
+              </form>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {(tab === 'manual' || tab === 'tailgate') && (
@@ -545,9 +738,8 @@ export function UploadCenterPage() {
               {tab === 'tailgate' ? 'Tailgate document upload' : 'Safety manuals & work procedures'}
             </p>
             <p className="mt-1">
-              Files land in the <strong>Document Library</strong> where crews can open them on PC or handheld.
-              The full DRS tailgate library (46 topics) with clickable table of contents is already seeded —
-              use folder upload to add extra company topics or revised manuals.
+              Files land in the <strong>Document Library</strong>. AI extraction is for FLHA / Incident
+              tabs only.
             </p>
             <Button className="mt-3" variant="soft" onClick={() => setWizard('tailgate')}>
               Fill digital tailgate form
@@ -556,7 +748,6 @@ export function UploadCenterPage() {
         </Card>
       )}
 
-      {/* File history */}
       <Card>
         <CardHeader title="File history" description="Recent uploads and extractions" />
         <CardContent className="overflow-x-auto p-0">
@@ -579,10 +770,19 @@ export function UploadCenterPage() {
                   <tr key={u.id} className="border-b border-slate-50 hover:bg-slate-50/50">
                     <td className="px-5 py-3 font-medium text-navy-900">{u.fileName}</td>
                     <td className="px-5 py-3 text-slate-600">{u.category}</td>
-                    <td className="px-5 py-3"><StatusBadge status={u.status} /></td>
+                    <td className="px-5 py-3">
+                      <StatusBadge status={u.status} />
+                    </td>
                     <td className="px-5 py-3 tabular-nums">{u.recordsCreated}</td>
                     <td className="px-5 py-3 text-slate-500">{u.size}</td>
-                    <td className="px-5 py-3 text-slate-500">{formatDate(u.uploadedAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                    <td className="px-5 py-3 text-slate-500">
+                      {formatDate(u.uploadedAt, {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </td>
                   </tr>
                 ))}
               </tbody>

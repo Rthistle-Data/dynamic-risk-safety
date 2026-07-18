@@ -15,10 +15,19 @@ Premium safety intelligence SaaS — upload FLHAs and incident reports, auto-com
 ```bash
 cd app
 npm install
-npm run dev
+cp .env.example .env   # add Supabase + XAI_API_KEY
+npm run dev            # Vite UI + extraction API (proxied /api)
 ```
 
 Open the URL shown in the terminal (typically http://localhost:5173).
+
+### AI document extraction (SpaceXAI)
+
+Upload Center → **FLHA** or **Incident** → drop PDF/DOCX/images/CSV → **Extract with AI**.
+
+- Server route: `POST /api/extract` (Node, key never shipped to the browser)
+- Env: `XAI_API_KEY` from [console.x.ai](https://console.x.ai) (optional `XAI_MODEL`, default `grok-4.5`)
+- Production start: `npm start` → serves `dist` + API on `$PORT`
 
 ## Real email auth (Supabase)
 

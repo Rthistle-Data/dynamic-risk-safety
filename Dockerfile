@@ -22,13 +22,17 @@ FROM node:22-alpine AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production
-# Railway injects PORT at runtime
+# Railway injects PORT at runtime (SPA + /api/extract)
 ENV PORT=3000
 
-RUN npm install -g serve@14
+# Production deps for API server (express, pdf-parse, etc.)
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 
 COPY --from=build /app/dist ./dist
+COPY server ./server
 
 EXPOSE 3000
 
-CMD ["sh", "-c", "serve -s dist -l tcp://0.0.0.0:${PORT}"]
+# XAI_API_KEY must be set at runtime for AI extraction
+CMD ["node", "server/index.mjs"]
