@@ -13,6 +13,7 @@ import {
   Settings,
   ShieldAlert,
   Upload,
+  Users,
 } from 'lucide-react'
 import { Logo } from '@/components/Logo'
 import { cn } from '@/lib/utils'
@@ -39,6 +40,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { id: 'upload', label: 'Upload Center', icon: Upload },
       { id: 'flha-log', label: 'FLHA Log', icon: ClipboardList },
       { id: 'incidents', label: 'Incident Reports', icon: ShieldAlert },
+      { id: 'crews', label: 'Crews', icon: Users },
     ],
   },
   {

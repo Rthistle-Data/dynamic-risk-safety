@@ -8,6 +8,7 @@ import { Modal } from '@/components/ui/Modal'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ClipboardList } from 'lucide-react'
 import { useData } from '@/context/DataContext'
+import { useAuth } from '@/context/AuthContext'
 import { LOCATIONS } from '@/data/constants'
 import type { FLHARecord } from '@/types'
 import { formatDate, riskScore } from '@/lib/utils'
@@ -15,13 +16,20 @@ import { toast } from 'sonner'
 
 export function FLHALogPage({ onLoadSample }: { onLoadSample: () => void }) {
   const { flhas, updateFLHA, deleteFLHA } = useData()
+  const { user, activeCrew } = useAuth()
   const [q, setQ] = useState('')
   const [location, setLocation] = useState('all')
+  const [scope, setScope] = useState<'all' | 'mine' | 'crew'>('all')
   const [sort, setSort] = useState<'date' | 'risk'>('date')
   const [selected, setSelected] = useState<FLHARecord | null>(null)
 
   const rows = useMemo(() => {
     let list = [...flhas]
+    if (scope === 'mine' && user) {
+      list = list.filter((f) => f.userId === user.id || f.userEmail === user.email)
+    } else if (scope === 'crew' && activeCrew) {
+      list = list.filter((f) => f.crewId === activeCrew.id || f.crew === activeCrew.name)
+    }
     if (q) {
       const s = q.toLowerCase()
       list = list.filter(
@@ -29,6 +37,7 @@ export function FLHALogPage({ onLoadSample }: { onLoadSample: () => void }) {
           f.task.toLowerCase().includes(s) ||
           String(f.location).toLowerCase().includes(s) ||
           f.crew.toLowerCase().includes(s) ||
+          (f.userName || '').toLowerCase().includes(s) ||
           f.hazards.some((h) => h.toLowerCase().includes(s))
       )
     }
@@ -38,7 +47,7 @@ export function FLHALogPage({ onLoadSample }: { onLoadSample: () => void }) {
       return new Date(b.date).getTime() - new Date(a.date).getTime()
     })
     return list
-  }, [flhas, q, location, sort])
+  }, [flhas, q, location, sort, scope, user, activeCrew])
 
   const save = () => {
     if (!selected) return
@@ -54,6 +63,11 @@ export function FLHALogPage({ onLoadSample }: { onLoadSample: () => void }) {
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <Input className="pl-9" placeholder="Search task, location, hazard…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        <Select value={scope} onChange={(e) => setScope(e.target.value as typeof scope)} className="sm:w-44">
+          <option value="all">All submissions</option>
+          <option value="mine">My FLHAs</option>
+          <option value="crew">Active crew</option>
+        </Select>
         <Select value={location} onChange={(e) => setLocation(e.target.value)} className="sm:w-56">
           <option value="all">All locations</option>
           {LOCATIONS.map((l) => (
@@ -82,6 +96,7 @@ export function FLHALogPage({ onLoadSample }: { onLoadSample: () => void }) {
                 <tr className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-4 py-3 font-semibold">Date</th>
                   <th className="px-4 py-3 font-semibold">Task</th>
+                  <th className="px-4 py-3 font-semibold">Submitted by</th>
                   <th className="px-4 py-3 font-semibold">Location</th>
                   <th className="px-4 py-3 font-semibold">Hazards</th>
                   <th className="px-4 py-3 font-semibold">L×S</th>
@@ -100,6 +115,12 @@ export function FLHALogPage({ onLoadSample }: { onLoadSample: () => void }) {
                     >
                       <td className="px-4 py-3 text-slate-600">{formatDate(f.date)}</td>
                       <td className="px-4 py-3 font-medium text-navy-900">{f.task}</td>
+                      <td className="px-4 py-3 text-slate-600">
+                        {f.userName || f.supervisor || '—'}
+                        {f.crewName || f.crew ? (
+                          <span className="block text-xs text-slate-400">{f.crewName || f.crew}</span>
+                        ) : null}
+                      </td>
                       <td className="px-4 py-3 text-slate-600">{String(f.location).split('—')[0]}</td>
                       <td className="px-4 py-3 text-xs text-slate-500">{f.hazards.slice(0, 2).join(', ')}{f.hazards.length > 2 ? '…' : ''}</td>
                       <td className="px-4 py-3 tabular-nums text-slate-600">{f.likelihood}×{f.severity}</td>

@@ -5,7 +5,14 @@ import { AppShell } from '@/pages/AppShell'
 import { Toaster } from 'sonner'
 
 function Root() {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, ready } = useAuth()
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+        Loading…
+      </div>
+    )
+  }
   return isAuthenticated ? <AppShell /> : <MarketingPage />
 }
 

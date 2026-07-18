@@ -10,6 +10,7 @@ import { DocumentLibraryPage } from '@/pages/DocumentLibraryPage'
 import { UploadCenterPage } from '@/pages/UploadCenterPage'
 import { FLHALogPage } from '@/pages/FLHALogPage'
 import { IncidentsPage } from '@/pages/IncidentsPage'
+import { CrewsPage } from '@/pages/CrewsPage'
 import { AnalyticsPage } from '@/pages/AnalyticsPage'
 import { ReportsPage } from '@/pages/ReportsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
@@ -54,6 +55,7 @@ export function AppShell() {
           view={view}
           onMenu={() => setMobileOpen(true)}
           onPricing={() => setView('pricing')}
+          onNavigate={setView}
         />
 
         <main className="flex-1 p-4 sm:p-6">
@@ -101,6 +103,7 @@ export function AppShell() {
           {view === 'upload' && <UploadCenterPage />}
           {view === 'flha-log' && <FLHALogPage onLoadSample={loadSampleData} />}
           {view === 'incidents' && <IncidentsPage onLoadSample={loadSampleData} />}
+          {view === 'crews' && <CrewsPage />}
           {view === 'analytics' && <AnalyticsPage />}
           {view === 'reports' && <ReportsPage />}
           {view === 'settings' && (

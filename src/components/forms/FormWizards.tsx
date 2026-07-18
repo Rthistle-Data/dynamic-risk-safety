@@ -112,13 +112,13 @@ function ChipMultiSelect({
 
 function FLHAWizard({ onDone }: { onDone: () => void }) {
   const { addFLHA } = useData()
-  const { user } = useAuth()
+  const { user, activeCrew } = useAuth()
   const [step, setStep] = useState(0)
   const [form, setForm] = useState({
     date: new Date().toISOString().slice(0, 10),
     location: LOCATIONS[0] as string,
     task: TASKS[0],
-    crew: '',
+    crew: activeCrew?.name || '',
     supervisor: user?.name || '',
     hazards: [] as HazardCategory[],
     likelihood: 3,
@@ -153,10 +153,16 @@ function FLHAWizard({ onDone }: { onDone: () => void }) {
     }
     addFLHA({
       ...form,
+      crew: form.crew || activeCrew?.name || 'Unassigned crew',
       ppe: form.ppe.join(', ') || 'Standard site PPE',
       source: 'form',
+      userId: user?.id,
+      userName: user?.name,
+      userEmail: user?.email,
+      crewId: activeCrew?.id,
+      crewName: activeCrew?.name,
     })
-    toast.success('FLHA submitted')
+    toast.success(user ? `FLHA submitted as ${user.name}` : 'FLHA submitted')
     onDone()
   }
 
@@ -166,6 +172,19 @@ function FLHAWizard({ onDone }: { onDone: () => void }) {
       <div className="space-y-4 p-4 sm:p-6">
         {step === 0 && (
           <div className="grid gap-4 sm:grid-cols-2">
+            {user && (
+              <div className="sm:col-span-2 rounded-xl border border-teal-100 bg-teal-50/60 px-3 py-2 text-xs text-teal-900">
+                Submitting as <strong>{user.name}</strong>
+                {activeCrew ? (
+                  <>
+                    {' '}
+                    · Crew: <strong>{activeCrew.name}</strong>
+                  </>
+                ) : (
+                  <> · No active crew — join one under Crews to share with your team</>
+                )}
+              </div>
+            )}
             <Field label="Date">
               <Input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
             </Field>
@@ -290,14 +309,19 @@ function FLHAWizard({ onDone }: { onDone: () => void }) {
 
 function TailgateWizard({ onDone }: { onDone: () => void }) {
   const { addTailgate, activeProject } = useData()
-  const { user } = useAuth()
+  const { user, activeCrew } = useAuth()
+  const members = useMemo(
+    () => activeCrew?.members.filter((m) => m.status === 'active') || [],
+    [activeCrew]
+  )
   const [step, setStep] = useState(0)
   const [topicQuery, setTopicQuery] = useState('')
   const [selectedCodes, setSelectedCodes] = useState<string[]>([])
+  const [signedIds, setSignedIds] = useState<string[]>(() => (user ? [user.id] : []))
   const [form, setForm] = useState({
     zone: 'Zone A',
     location: LOCATIONS[0] as string,
-    attendees: 8,
+    attendees: Math.max(members.length, 1),
     hazards: [] as string[],
     stickyHazard: '',
     stickyControl: '',
@@ -330,26 +354,59 @@ function TailgateWizard({ onDone }: { onDone: () => void }) {
       hazards: p.hazards.includes(h) ? p.hazards.filter((x) => x !== h) : [...p.hazards, h],
     }))
 
+  const toggleSign = (userId: string) =>
+    setSignedIds((prev) => (prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]))
+
   const submit = () => {
     const now = new Date()
     const topicTitles = selectedCodes.map((code) => {
       const t = TAILGATE_TOPICS.find((x) => x.code === code)
       return t ? `${t.code} ${t.title}` : code
     })
+    const participants =
+      members.length > 0
+        ? members.map((m) => ({
+            userId: m.userId,
+            name: m.name,
+            email: m.email,
+            signedOff: signedIds.includes(m.userId),
+            signedAt: signedIds.includes(m.userId) ? now.toISOString() : undefined,
+          }))
+        : user
+          ? [
+              {
+                userId: user.id,
+                name: user.name,
+                email: user.email,
+                signedOff: true,
+                signedAt: now.toISOString(),
+              },
+            ]
+          : []
+
+    const signedCount = participants.filter((p) => p.signedOff).length
     addTailgate({
-      project: activeProject,
+      project: activeCrew?.project || activeProject,
       zone: form.zone,
       location: form.location,
       date: now.toISOString().slice(0, 10),
       time: now.toTimeString().slice(0, 5),
       facilitator: user?.name || 'Field Lead',
-      attendees: form.attendees,
+      facilitatorId: user?.id,
+      attendees: members.length ? signedCount || form.attendees : form.attendees,
       topics: topicTitles.length ? topicTitles : ['General site hazards'],
       topicCodes: selectedCodes,
       hazardsDiscussed: form.hazards,
       stickyHazard: form.stickyHazard,
       stickyControl: form.stickyControl,
-      crewSignOff: form.crewSignOff,
+      crewSignOff:
+        form.crewSignOff ||
+        (signedCount
+          ? `${signedCount}/${participants.length || signedCount} signed`
+          : undefined),
+      participants,
+      crewId: activeCrew?.id,
+      crewName: activeCrew?.name,
       status: 'Complete',
       syncStatus: 'Online',
       notes: form.notes,
@@ -363,6 +420,16 @@ function TailgateWizard({ onDone }: { onDone: () => void }) {
       <div className="space-y-4 p-4 sm:p-6">
         {step === 0 && (
           <div className="grid gap-4 sm:grid-cols-2">
+            {activeCrew ? (
+              <div className="sm:col-span-2 rounded-xl border border-teal-100 bg-teal-50/60 px-3 py-2 text-xs text-teal-900">
+                Crew tailgate for <strong>{activeCrew.name}</strong>
+                {activeCrew.project ? ` · ${activeCrew.project}` : ''} · {members.length} members
+              </div>
+            ) : (
+              <div className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                No active crew — join a crew under <strong>Crews</strong> so members can sign off together.
+              </div>
+            )}
             <Field label="Zone">
               <Select value={form.zone} onChange={(e) => setForm({ ...form, zone: e.target.value })}>
                 {ZONES.map((z) => (
@@ -386,7 +453,10 @@ function TailgateWizard({ onDone }: { onDone: () => void }) {
               </Select>
             </Field>
             <p className="sm:col-span-2 text-xs text-slate-500">
-              Project: <span className="font-semibold text-navy-900">{activeProject}</span>
+              Project:{' '}
+              <span className="font-semibold text-navy-900">
+                {activeCrew?.project || activeProject}
+              </span>
             </p>
           </div>
         )}
@@ -462,13 +532,53 @@ function TailgateWizard({ onDone }: { onDone: () => void }) {
                 placeholder="What control keeps us outside the kill radius?"
               />
             </Field>
-            <Field label="Crew sign-off (names or count)">
-              <Input
-                value={form.crewSignOff}
-                onChange={(e) => setForm({ ...form, crewSignOff: e.target.value })}
-                placeholder="All present / list names"
-              />
-            </Field>
+
+            {members.length > 0 ? (
+              <div>
+                <p className="mb-2 text-xs font-semibold text-slate-600">
+                  Crew member sign-off ({signedIds.length}/{members.length})
+                </p>
+                <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-slate-100 p-2">
+                  {members.map((m) => {
+                    const on = signedIds.includes(m.userId)
+                    return (
+                      <button
+                        key={m.userId}
+                        type="button"
+                        onClick={() => toggleSign(m.userId)}
+                        className={cn(
+                          'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition',
+                          on ? 'bg-teal-50 ring-1 ring-teal-200' : 'hover:bg-slate-50'
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-bold',
+                            on ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-400'
+                          )}
+                        >
+                          {on ? '✓' : ''}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="font-semibold text-navy-900">{m.name}</span>
+                          <span className="block truncate text-xs text-slate-500">{m.email}</span>
+                        </span>
+                        <span className="text-[10px] font-medium text-slate-400">{m.role}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ) : (
+              <Field label="Crew sign-off (names or count)">
+                <Input
+                  value={form.crewSignOff}
+                  onChange={(e) => setForm({ ...form, crewSignOff: e.target.value })}
+                  placeholder="All present / list names"
+                />
+              </Field>
+            )}
+
             <Field label="Notes">
               <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </Field>

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CreditCard, Trash2 } from 'lucide-react'
+import { CreditCard, KeyRound, Trash2, Users } from 'lucide-react'
 import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Field, Input, Select } from '@/components/ui/Input'
@@ -16,7 +16,7 @@ export function SettingsPage({
   onNavigate: (v: AppView) => void
   onCheckout: (plan: PlanTier) => void
 }) {
-  const { user, updateUser } = useAuth()
+  const { user, updateUser, changePassword, activeCrew, crews } = useAuth()
   const { clearAllData, flhas, incidents } = useData()
   const [profile, setProfile] = useState({
     name: user?.name || '',
@@ -28,6 +28,8 @@ export function SettingsPage({
     weeklyDigest: true,
     incidentEscalation: true,
   })
+  const [pw, setPw] = useState({ current: '', next: '', confirm: '' })
+  const [pwLoading, setPwLoading] = useState(false)
 
   const saveProfile = () => {
     updateUser({ name: profile.name, company: profile.company, role: profile.role })
@@ -37,6 +39,17 @@ export function SettingsPage({
   const saveNotifications = () => {
     updateUser({ notifications: notes })
     toast.success('Notification preferences saved')
+  }
+
+  const savePassword = async () => {
+    if (pw.next !== pw.confirm) {
+      toast.error('New passwords do not match')
+      return
+    }
+    setPwLoading(true)
+    const ok = await changePassword(pw.current, pw.next)
+    setPwLoading(false)
+    if (ok) setPw({ current: '', next: '', confirm: '' })
   }
 
   return (
@@ -67,6 +80,64 @@ export function SettingsPage({
       </Card>
 
       <Card>
+        <CardHeader title="Password" description="Change your account password" />
+        <CardContent className="grid gap-4 sm:grid-cols-3">
+          <Field label="Current password">
+            <Input
+              type="password"
+              autoComplete="current-password"
+              value={pw.current}
+              onChange={(e) => setPw({ ...pw, current: e.target.value })}
+            />
+          </Field>
+          <Field label="New password">
+            <Input
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              value={pw.next}
+              onChange={(e) => setPw({ ...pw, next: e.target.value })}
+            />
+          </Field>
+          <Field label="Confirm new password">
+            <Input
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              value={pw.confirm}
+              onChange={(e) => setPw({ ...pw, confirm: e.target.value })}
+            />
+          </Field>
+          <div className="sm:col-span-3">
+            <Button onClick={savePassword} disabled={pwLoading || !pw.current || !pw.next}>
+              <KeyRound className="h-4 w-4" />
+              {pwLoading ? 'Updating…' : 'Update password'}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader title="Crew membership" description="Join codes and active crew for field work" />
+        <CardContent className="space-y-3 text-sm text-slate-600">
+          <p>
+            <span className="font-semibold text-navy-900">Crews:</span> {crews.length}
+            {activeCrew ? (
+              <>
+                {' '}
+                · Active: <strong>{activeCrew.name}</strong> ({activeCrew.joinCode})
+              </>
+            ) : (
+              ' · No active crew'
+            )}
+          </p>
+          <Button variant="outline" onClick={() => onNavigate('crews')}>
+            <Users className="h-4 w-4" /> Manage crews
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
         <CardHeader title="Company" description="Organization settings for multi-site programs" />
         <CardContent className="space-y-3 text-sm text-slate-600">
           <p>
@@ -77,8 +148,7 @@ export function SettingsPage({
             {new Set([...flhas.map((f) => f.location), ...incidents.map((i) => i.location)]).size} unique locations
           </p>
           <p className="text-xs text-slate-400">
-            {/* PRODUCTION: Connect company org tree + site master data via Supabase */}
-            Production: wire company hierarchy and site master data to your backend.
+            Production: wire company hierarchy and site master data to your backend (e.g. Supabase).
           </p>
         </CardContent>
       </Card>

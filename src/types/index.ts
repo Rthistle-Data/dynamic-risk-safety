@@ -9,11 +9,47 @@ export interface User {
   role: UserRole
   plan: PlanTier
   createdAt: string
+  /** Crews this user belongs to */
+  crewIds: string[]
+  /** Currently selected crew for field work */
+  activeCrewId: string | null
   notifications: {
     emailAlerts: boolean
     weeklyDigest: boolean
     incidentEscalation: boolean
   }
+}
+
+export type CrewRole = 'Lead' | 'Supervisor' | 'Member'
+
+export interface CrewMember {
+  userId: string
+  name: string
+  email: string
+  role: CrewRole
+  status: 'active' | 'left'
+  joinedAt: string
+}
+
+export interface Crew {
+  id: string
+  name: string
+  company: string
+  project: string
+  /** Shareable 6-char code to join */
+  joinCode: string
+  createdBy: string
+  members: CrewMember[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TailgateParticipant {
+  userId: string
+  name: string
+  email: string
+  signedOff: boolean
+  signedAt?: string
 }
 
 export type HazardCategory =
@@ -77,6 +113,12 @@ export interface FLHARecord {
   notes?: string
   source: 'form' | 'upload' | 'sample'
   fileName?: string
+  /** Submitting crew member */
+  userId?: string
+  userName?: string
+  userEmail?: string
+  crewId?: string
+  crewName?: string
   createdAt: string
   updatedAt: string
 }
@@ -175,6 +217,7 @@ export interface TailgateRecord {
   date: string
   time: string
   facilitator: string
+  facilitatorId?: string
   attendees: number
   topics: string[]
   /** Links to DRS TT codes e.g. TT-005 */
@@ -183,6 +226,10 @@ export interface TailgateRecord {
   stickyHazard?: string
   stickyControl?: string
   crewSignOff?: string
+  /** Individual crew member participation / sign-off */
+  participants?: TailgateParticipant[]
+  crewId?: string
+  crewName?: string
   status: 'In Progress' | 'Complete' | 'Synced'
   syncStatus: 'Online' | 'Offline' | 'Pending Sync'
   notes?: string
@@ -276,6 +323,7 @@ export type AppView =
   | 'upload'
   | 'flha-log'
   | 'incidents'
+  | 'crews'
   | 'analytics'
   | 'reports'
   | 'settings'

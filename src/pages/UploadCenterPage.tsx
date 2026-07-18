@@ -74,7 +74,7 @@ async function readAsDataUrl(file: File): Promise<string | undefined> {
 
 export function UploadCenterPage() {
   const { addFLHA, addIncident, addUpload, addDocument, loadSampleData, uploads } = useData()
-  const { user } = useAuth()
+  const { user, activeCrew } = useAuth()
   const [tab, setTab] = useState<Tab>('flha')
   const [flha, setFLHA] = useState(emptyFLHA)
   const [incident, setIncident] = useState(emptyIncident)
@@ -211,7 +211,16 @@ export function UploadCenterPage() {
       toast.error('Select at least one hazard')
       return
     }
-    addFLHA({ ...flha, source: 'form' })
+    addFLHA({
+      ...flha,
+      source: 'form',
+      userId: user?.id,
+      userName: user?.name,
+      userEmail: user?.email,
+      crewId: activeCrew?.id,
+      crewName: activeCrew?.name,
+      crew: flha.crew || activeCrew?.name || flha.crew,
+    })
     toast.success('FLHA added to database')
     setFLHA({ ...emptyFLHA, date: new Date().toISOString().slice(0, 10) })
   }
