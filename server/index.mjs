@@ -78,12 +78,16 @@ app.post('/api/extract', async (req, res) => {
 })
 
 // Serve built SPA in production
+// Express 5 / path-to-regexp v8: no bare `*` routes — use middleware fallback
 const distDir = path.join(__dirname, '..', 'dist')
 if (isProd) {
   app.use(express.static(distDir))
-  app.get('*', (req, res, next) => {
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next()
     if (req.path.startsWith('/api')) return next()
-    res.sendFile(path.join(distDir, 'index.html'))
+    res.sendFile(path.join(distDir, 'index.html'), (err) => {
+      if (err) next(err)
+    })
   })
 }
 
