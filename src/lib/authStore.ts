@@ -2,6 +2,7 @@ import type { PlanTier, User, UserRole } from '@/types'
 import { hashPassword, verifyPassword, generateResetCode } from '@/lib/password'
 import { uid } from '@/lib/utils'
 import { ADMIN_ACCOUNTS } from '@/data/constants'
+import { applyPlatformAdminOverrides } from '@/lib/plans'
 
 const ACCOUNTS_KEY = 'drs_accounts_v2'
 const SESSION_KEY = 'drs_user'
@@ -141,22 +142,23 @@ export async function registerAccount(input: {
     return { ok: false, error: 'An account with this email already exists' }
   }
   const passwordHash = await hashPassword(input.password)
-  const user: User = {
+  const user = applyPlatformAdminOverrides({
     id: uid('user'),
     name: input.name.trim(),
     email: input.email.trim(),
     company: input.company.trim(),
     role: input.role,
+    // All new self-serve accounts are Trial (starter) — no paid upgrade in-app
     plan: 'starter' as PlanTier,
     createdAt: new Date().toISOString(),
-    crewIds: [],
-    activeCrewId: null,
+    crewIds: [] as string[],
+    activeCrewId: null as string | null,
     notifications: {
       emailAlerts: true,
       weeklyDigest: true,
       incidentEscalation: true,
     },
-  }
+  })
   accounts.push({ email, passwordHash, user })
   saveAccounts(accounts)
   setSessionUser(user)
@@ -172,9 +174,18 @@ export async function authenticate(
   if (!account) return { ok: false, error: 'Invalid email or password' }
   const valid = await verifyPassword(password, account.passwordHash)
   if (!valid) return { ok: false, error: 'Invalid email or password' }
-  // Refresh session from latest profile
-  setSessionUser(account.user)
-  return { ok: true, user: account.user }
+  const user = applyPlatformAdminOverrides(account.user)
+  // Persist elevated admin role/plan if needed
+  if (user.plan !== account.user.plan || user.role !== account.user.role) {
+    const accounts = loadAccounts()
+    const idx = accounts.findIndex((a) => a.email === account.email)
+    if (idx >= 0) {
+      accounts[idx] = { ...accounts[idx]!, user }
+      saveAccounts(accounts)
+    }
+  }
+  setSessionUser(user)
+  return { ok: true, user }
 }
 
 export function updateStoredUser(userId: string, patch: Partial<User>): User | null {

@@ -12,8 +12,8 @@ const buttonVariants = cva(
         secondary:
           'bg-navy-900 text-white shadow-sm hover:bg-navy-800 hover:shadow-md active:scale-[0.98]',
         outline:
-          'border border-slate-200 bg-white text-navy-900 hover:bg-slate-50 hover:border-navy-200',
-        ghost: 'text-navy-700 hover:bg-teal-50 hover:text-navy-900',
+          'border border-slate-200 bg-white text-navy-900 hover:bg-slate-50 hover:border-navy-200 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800',
+        ghost: 'text-navy-700 hover:bg-teal-50 hover:text-navy-900 dark:text-slate-200 dark:hover:bg-slate-800',
         danger: 'bg-red-600 text-white hover:bg-red-500',
         orange: 'bg-orange-500 text-white shadow-sm hover:bg-orange-400',
         soft: 'bg-teal-50 text-teal-700 hover:bg-teal-100',

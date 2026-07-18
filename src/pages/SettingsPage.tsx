@@ -1,21 +1,16 @@
 import { useState } from 'react'
-import { CreditCard, KeyRound, Trash2, Users } from 'lucide-react'
+import { KeyRound, Mail, Trash2, Users } from 'lucide-react'
 import { Card, CardContent, CardHeader } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Field, Input, Select } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
 import { useAuth } from '@/context/AuthContext'
 import { useData } from '@/context/DataContext'
-import type { AppView, PlanTier, UserRole } from '@/types'
+import type { AppView, UserRole } from '@/types'
+import { canUseRealAI, planLabel } from '@/lib/plans'
 import { toast } from 'sonner'
 
-export function SettingsPage({
-  onNavigate,
-  onCheckout,
-}: {
-  onNavigate: (v: AppView) => void
-  onCheckout: (plan: PlanTier) => void
-}) {
+export function SettingsPage({ onNavigate }: { onNavigate: (v: AppView) => void }) {
   const { user, updateUser, changePassword, activeCrew, crews, emailAuthEnabled } = useAuth()
   const { clearAllData, flhas, incidents } = useData()
   const [profile, setProfile] = useState({
@@ -191,32 +186,35 @@ export function SettingsPage({
 
       <Card>
         <CardHeader
-          title="Billing"
-          description="Manage your plan"
-          action={<Badge variant="teal" className="capitalize">{user?.plan}</Badge>}
+          title="Plan"
+          description="Self-serve accounts start on Trial"
+          action={<Badge variant="teal">{planLabel(user?.plan)}</Badge>}
         />
         <CardContent className="space-y-3">
-          <p className="text-sm text-slate-600">
-            Current plan: <strong className="capitalize">{user?.plan}</strong>
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Current plan: <strong>{planLabel(user?.plan)}</strong>
+            {canUseRealAI(user) ? (
+              <span className="text-teal-700 dark:text-teal-400"> · Real AI extraction enabled</span>
+            ) : (
+              <span className="text-slate-500"> · Simulated extraction only</span>
+            )}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => onNavigate('pricing')}>
-              View pricing
+              View plans
             </Button>
-            {user?.plan !== 'professional' && (
-              <Button onClick={() => onCheckout('professional')}>
-                <CreditCard className="h-4 w-4" /> Upgrade to Professional
-              </Button>
-            )}
-            {user?.plan !== 'enterprise' && (
-              <Button variant="secondary" onClick={() => onCheckout('enterprise')}>
-                Contact Enterprise
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                window.location.href =
+                  'mailto:sales@dynamicrisksafety.com?subject=Dynamic%20Risk%20Safety%20upgrade'
+              }}
+            >
+              <Mail className="h-4 w-4" /> Contact sales
+            </Button>
           </div>
           <p className="text-xs text-slate-400">
-            {/* PRODUCTION: Stripe Customer Portal + webhooks for subscription lifecycle */}
-            Demo uses mock Stripe checkout. Production should use Stripe Billing + webhooks.
+            Paid upgrades are handled offline — no card checkout in this app build.
           </p>
         </CardContent>
       </Card>

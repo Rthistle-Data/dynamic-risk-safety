@@ -25,6 +25,7 @@ import {
   type ExtractedFLHA,
   type ExtractedIncident,
 } from '@/lib/aiExtract'
+import { canUseRealAI } from '@/lib/plans'
 
 type Tab = 'flha' | 'incident' | 'manual' | 'tailgate'
 
@@ -151,6 +152,7 @@ export function UploadCenterPage() {
     configured: false,
   })
   const [progress, setProgress] = useState('')
+  const realAiAllowed = canUseRealAI(user)
 
   useEffect(() => {
     void getExtractStatus().then(setAiStatus)
@@ -213,36 +215,81 @@ export function UploadCenterPage() {
         continue
       }
 
-      // FLHA / Incident — real AI when configured
+      // FLHA / Incident — real AI for Pro/Enterprise (or platform admin); Trial uses simulation
       try {
-        if (!aiStatus.configured) {
-          throw new Error(
-            'AI not configured. Set XAI_API_KEY on the server and restart (see .env.example).'
-          )
-        }
+        if (realAiAllowed && aiStatus.configured) {
+          const { record, model, confidence } = await extractWithAI(tab, file)
 
-        const { record, model, confidence } = await extractWithAI(tab, file)
-
-        if (tab === 'flha') {
-          const normalized = normalizeFLHA(record as ExtractedFLHA, file.name)
-          addFLHA({
-            ...normalized,
-            userId: user?.id,
-            userName: user?.name || normalized.supervisor,
-            userEmail: user?.email,
-            crewId: activeCrew?.id,
-            crewName: activeCrew?.name,
-            notes:
-              (normalized.notes || '') +
-              (confidence != null ? ` · confidence ${(confidence * 100).toFixed(0)}%` : '') +
-              ` · ${model}`,
-          })
+          if (tab === 'flha') {
+            const normalized = normalizeFLHA(record as ExtractedFLHA, file.name)
+            addFLHA({
+              ...normalized,
+              userId: user?.id,
+              userName: user?.name || normalized.supervisor,
+              userEmail: user?.email,
+              crewId: activeCrew?.id,
+              crewName: activeCrew?.name,
+              notes:
+                (normalized.notes || '') +
+                (confidence != null ? ` · confidence ${(confidence * 100).toFixed(0)}%` : '') +
+                ` · ${model}`,
+            })
+          } else {
+            const normalized = normalizeIncident(record as ExtractedIncident, file.name)
+            addIncident({
+              ...normalized,
+              reportedBy: normalized.reportedBy || user?.name || 'AI extraction',
+            })
+          }
         } else {
-          const normalized = normalizeIncident(record as ExtractedIncident, file.name)
-          addIncident({
-            ...normalized,
-            reportedBy: normalized.reportedBy || user?.name || 'AI extraction',
-          })
+          // Simulated extraction for Trial / Starter (or when API key missing)
+          await new Promise((r) => setTimeout(r, 700 + Math.random() * 500))
+          if (tab === 'flha') {
+            const hazard = HAZARD_CATEGORIES[Math.floor(Math.random() * 8)]!
+            const L = 2 + Math.floor(Math.random() * 3)
+            const S = 2 + Math.floor(Math.random() * 3)
+            addFLHA({
+              date: new Date().toISOString().slice(0, 10),
+              location: LOCATIONS[Math.floor(Math.random() * LOCATIONS.length)]!,
+              task: TASKS[Math.floor(Math.random() * TASKS.length)]!,
+              crew: activeCrew?.name || 'Field crew',
+              supervisor: user?.name || 'Supervisor',
+              hazards: [hazard],
+              likelihood: L,
+              severity: S,
+              residualLikelihood: Math.max(1, L - 1),
+              residualSeverity: Math.max(1, S - 1),
+              controls: 'Simulated extraction (Trial plan) — upgrade for real SpaceXAI parsing',
+              ppe: 'Standard site PPE',
+              shift: 'Day',
+              weather: 'As documented',
+              notes: `Simulated AI from ${file.name}`,
+              source: 'upload',
+              fileName: file.name,
+              userId: user?.id,
+              userName: user?.name,
+              userEmail: user?.email,
+              crewId: activeCrew?.id,
+              crewName: activeCrew?.name,
+            })
+          } else {
+            addIncident({
+              date: new Date().toISOString().slice(0, 10),
+              time: '12:00',
+              location: LOCATIONS[Math.floor(Math.random() * LOCATIONS.length)]!,
+              type: INCIDENT_TYPES[Math.floor(Math.random() * 4)]!,
+              severity: 2 + Math.floor(Math.random() * 3),
+              description: `Simulated extraction from ${file.name} (Trial plan)`,
+              rootCause: 'Pending full investigation',
+              immediateActions: 'Scene secured; report logged',
+              correctiveActions: 'To be assigned',
+              status: 'Open',
+              reportedBy: user?.name || 'Upload',
+              openActions: 1,
+              source: 'upload',
+              fileName: file.name,
+            })
+          }
         }
 
         addUpload({
@@ -344,23 +391,27 @@ export function UploadCenterPage() {
 
       <div
         className={cn(
-          'rounded-xl border px-4 py-3 text-sm',
-          aiStatus.configured
-            ? 'border-teal-200 bg-teal-50 text-teal-900'
-            : 'border-amber-200 bg-amber-50 text-amber-950'
+          'rounded-xl border px-4 py-3 text-sm dark:border-slate-700',
+          realAiAllowed && aiStatus.configured
+            ? 'border-teal-200 bg-teal-50 text-teal-900 dark:bg-teal-950/40 dark:text-teal-100'
+            : 'border-slate-200 bg-slate-50 text-slate-700 dark:bg-slate-900 dark:text-slate-300'
         )}
       >
-        {aiStatus.configured ? (
+        {realAiAllowed && aiStatus.configured ? (
           <p>
-            <span className="font-semibold">AI extraction ready</span>
-            {aiStatus.model ? ` · model ${aiStatus.model}` : ''} · PDF, DOCX, images, CSV supported
+            <span className="font-semibold">Real AI extraction (SpaceXAI)</span>
+            {aiStatus.model ? ` · ${aiStatus.model}` : ''} · PDF, DOCX, images, CSV
+          </p>
+        ) : realAiAllowed ? (
+          <p>
+            <span className="font-semibold">Enterprise / Pro plan.</span> Add server{' '}
+            <code className="rounded bg-white/80 px-1 dark:bg-slate-800">XAI_API_KEY</code> to enable
+            live SpaceXAI extraction.
           </p>
         ) : (
           <p>
-            <span className="font-semibold">AI not connected.</span> Set{' '}
-            <code className="rounded bg-white/80 px-1">XAI_API_KEY</code> for the API server and run{' '}
-            <code className="rounded bg-white/80 px-1">npm run dev</code> (or deploy with the key on
-            Railway).
+            <span className="font-semibold">Trial plan — simulated extraction only.</span> Real
+            SpaceXAI document parsing is included on Professional / Enterprise.
           </p>
         )}
       </div>

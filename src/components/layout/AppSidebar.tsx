@@ -75,12 +75,17 @@ export function AppSidebar({
 
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-200/80 bg-white transition-all duration-300 lg:static lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-200/80 bg-white transition-all duration-300 dark:border-slate-800 dark:bg-slate-950 lg:static lg:translate-x-0',
           collapsed ? 'w-[72px]' : 'w-64',
           mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
-        <div className={cn('flex h-16 items-center border-b border-slate-100 px-4', collapsed && 'justify-center px-2')}>
+        <div
+          className={cn(
+            'flex h-16 items-center border-b border-slate-100 px-4 dark:border-slate-800',
+            collapsed && 'justify-center px-2'
+          )}
+        >
           <Logo showWordmark={!collapsed} size="sm" />
         </div>
 
@@ -107,16 +112,21 @@ export function AppSidebar({
                       className={cn(
                         'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all',
                         active
-                          ? 'bg-navy-900 text-white shadow-md shadow-navy-900/15'
-                          : 'text-slate-600 hover:bg-slate-50 hover:text-navy-900',
+                          ? 'bg-navy-900 text-white shadow-md shadow-navy-900/15 dark:bg-teal-600'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-navy-900 dark:text-slate-300 dark:hover:bg-slate-900 dark:hover:text-white',
                         collapsed && 'justify-center px-2'
                       )}
                       title={collapsed ? item.label : undefined}
                     >
-                      <Icon className={cn('h-5 w-5 shrink-0', active ? 'text-teal-400' : 'text-slate-400')} />
+                      <Icon
+                        className={cn(
+                          'h-5 w-5 shrink-0',
+                          active ? 'text-teal-400 dark:text-white' : 'text-slate-400'
+                        )}
+                      />
                       {!collapsed && <span className="truncate">{item.label}</span>}
                       {!collapsed && item.star && (
-                        <span className="ml-auto rounded-md bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-bold text-teal-600">
+                        <span className="ml-auto rounded-md bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-bold text-teal-600 dark:text-teal-300">
                           ★
                         </span>
                       )}
@@ -128,13 +138,19 @@ export function AppSidebar({
           ))}
         </nav>
 
-        <div className="border-t border-slate-100 p-3">
+        <div className="border-t border-slate-100 p-3 dark:border-slate-800">
           <button
             type="button"
             onClick={onToggle}
-            className="hidden w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-50 lg:flex"
+            className="hidden w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-50 dark:hover:bg-slate-900 lg:flex"
           >
-            {collapsed ? <ChevronRight className="h-4 w-4" /> : <><ChevronLeft className="h-4 w-4" /> Collapse</>}
+            {collapsed ? (
+              <ChevronRight className="h-4 w-4" />
+            ) : (
+              <>
+                <ChevronLeft className="h-4 w-4" /> Collapse
+              </>
+            )}
           </button>
         </div>
       </aside>

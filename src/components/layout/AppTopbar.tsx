@@ -6,15 +6,19 @@ import {
   ClipboardCheck,
   HardHat,
   Menu,
+  Moon,
   Search,
   ShieldAlert,
+  Sun,
   Upload,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { useData } from '@/context/DataContext'
+import { useTheme } from '@/context/ThemeContext'
 import { Badge } from '@/components/ui/Badge'
 import type { ActivityItem, AppView } from '@/types'
 import { cn, formatDate } from '@/lib/utils'
+import { planLabel } from '@/lib/plans'
 
 const TITLES: Record<AppView, string> = {
   overview: 'Overview',
@@ -108,6 +112,7 @@ export function AppTopbar({
 }) {
   const { user, logout } = useAuth()
   const { activity, incidents, inspections, feedback, insights } = useData()
+  const { isDark, toggleTheme } = useTheme()
   const [open, setOpen] = useState(false)
   const [seen, setSeen] = useState<Set<string>>(() => loadSeen())
   const panelRef = useRef<HTMLDivElement>(null)
@@ -233,10 +238,10 @@ export function AppTopbar({
   }
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md sm:px-6">
+    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/90 sm:px-6">
       <button
         type="button"
-        className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden"
+        className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 lg:hidden"
         onClick={onMenu}
         aria-label="Open menu"
       >
@@ -244,16 +249,27 @@ export function AppTopbar({
       </button>
 
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-base font-bold text-navy-900 sm:text-lg">{TITLES[view]}</h1>
-        <p className="hidden text-xs text-slate-500 sm:block">
+        <h1 className="truncate text-base font-bold text-navy-900 dark:text-white sm:text-lg">
+          {TITLES[view]}
+        </h1>
+        <p className="hidden text-xs text-slate-500 dark:text-slate-400 sm:block">
           {user?.company} · {user?.role}
         </p>
       </div>
 
-      <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-400 md:flex">
+      <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-400 dark:border-slate-700 dark:bg-slate-900 md:flex">
         <Search className="h-4 w-4" />
         <span className="text-xs">Search records…</span>
       </div>
+
+      <button
+        type="button"
+        onClick={toggleTheme}
+        className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-navy-900 dark:hover:bg-slate-800 dark:hover:text-white"
+        aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+      >
+        {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+      </button>
 
       <div className="relative" ref={panelRef}>
         <button
@@ -410,13 +426,13 @@ export function AppTopbar({
       </div>
 
       <button type="button" onClick={onPricing} className="hidden sm:block">
-        <Badge variant="teal" className="cursor-pointer capitalize hover:bg-teal-100">
-          {user?.plan || 'starter'}
+        <Badge variant="teal" className="cursor-pointer hover:bg-teal-100 dark:hover:bg-teal-900">
+          {planLabel(user?.plan)}
         </Badge>
       </button>
 
-      <div className="flex items-center gap-2 border-l border-slate-200 pl-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-navy-900 text-xs font-bold text-white">
+      <div className="flex items-center gap-2 border-l border-slate-200 pl-3 dark:border-slate-700">
+        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-navy-900 text-xs font-bold text-white dark:bg-teal-600">
           {user?.name
             ?.split(' ')
             .map((n) => n[0])
@@ -425,8 +441,12 @@ export function AppTopbar({
             .toUpperCase()}
         </div>
         <div className="hidden min-w-0 sm:block">
-          <p className="truncate text-sm font-semibold text-navy-900">{user?.name}</p>
-          <button type="button" onClick={logout} className="text-xs text-slate-500 hover:text-teal-600">
+          <p className="truncate text-sm font-semibold text-navy-900 dark:text-white">{user?.name}</p>
+          <button
+            type="button"
+            onClick={logout}
+            className="text-xs text-slate-500 hover:text-teal-600 dark:text-slate-400"
+          >
             Sign out
           </button>
         </div>

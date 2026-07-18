@@ -115,19 +115,19 @@ export const TASKS = [
 export const PRICING_TIERS = [
   {
     id: 'starter' as PlanTier,
-    name: 'Starter',
+    name: 'Trial',
     price: 0,
     period: 'forever',
-    description: 'For small crews getting started with digital FLHAs.',
+    description: 'Self-serve trial for crews evaluating Dynamic Risk Safety.',
     features: [
       'Up to 25 FLHAs / month',
       'Up to 10 incident reports',
-      'Basic dashboard KPIs',
-      'Risk heatmap (read-only)',
+      'Interactive risk heatmap',
+      'Crews & field forms',
+      'Simulated document extraction only',
       'CSV export',
-      'Email support',
     ],
-    cta: 'Start Free',
+    cta: 'Start free trial',
     highlighted: false,
   },
   {
@@ -135,10 +135,10 @@ export const PRICING_TIERS = [
     name: 'Professional',
     price: 79,
     period: 'per month',
-    description: 'Full analytics for growing safety programs.',
+    description: 'Full analytics and real SpaceXAI extraction for growing programs.',
     features: [
       'Unlimited FLHAs & incidents',
-      'AI document extraction',
+      'Real SpaceXAI document extraction',
       'Full analytics & heatmaps',
       'Trend insights engine',
       'PDF report generation',
@@ -146,7 +146,7 @@ export const PRICING_TIERS = [
       'Priority support',
       'Team seats (up to 25)',
     ],
-    cta: 'Subscribe',
+    cta: 'Contact sales',
     highlighted: true,
   },
   {
@@ -165,7 +165,7 @@ export const PRICING_TIERS = [
       'SLA & audit support',
       'White-label reports',
     ],
-    cta: 'Contact Sales',
+    cta: 'Contact sales',
     highlighted: false,
   },
 ]

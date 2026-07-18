@@ -15,18 +15,16 @@ import { AnalyticsPage } from '@/pages/AnalyticsPage'
 import { ReportsPage } from '@/pages/ReportsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { PricingSection } from '@/pages/PricingSection'
-import { CheckoutModal } from '@/components/checkout/CheckoutModal'
 import { Button } from '@/components/ui/Button'
 import { useData } from '@/context/DataContext'
 import { STORAGE_KEYS } from '@/data/constants'
-import type { AppView, PlanTier } from '@/types'
+import type { AppView } from '@/types'
 import { X } from 'lucide-react'
 
 export function AppShell() {
   const [view, setView] = useState<AppView>('overview')
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [checkoutPlan, setCheckoutPlan] = useState<PlanTier | null>(null)
   const [showTour, setShowTour] = useState(() => !localStorage.getItem(STORAGE_KEYS.onboarding))
   const { loadSampleData } = useData()
 
@@ -40,7 +38,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <div className="flex min-h-screen bg-slate-50 dark:bg-slate-950">
       <AppSidebar
         view={view}
         onNavigate={setView}
@@ -60,7 +58,7 @@ export function AppShell() {
 
         <main className="flex-1 p-4 sm:p-6">
           {showTour && (
-            <div className="relative mb-6 overflow-hidden rounded-2xl border border-teal-200 bg-gradient-to-r from-navy-900 to-navy-800 p-5 text-white shadow-lg">
+            <div className="relative mb-6 overflow-hidden rounded-2xl border border-teal-200 bg-gradient-to-r from-navy-900 to-navy-800 p-5 text-white shadow-lg dark:border-teal-500/30">
               <button
                 type="button"
                 onClick={dismissTour}
@@ -72,8 +70,8 @@ export function AppShell() {
               <p className="text-xs font-semibold uppercase tracking-wider text-teal-400">Quick start</p>
               <h2 className="mt-1 text-lg font-bold">Three steps to a demo-ready workspace</h2>
               <ol className="mt-3 space-y-1.5 text-sm text-slate-300">
-                <li>1. Load sample data (FLHAs, incidents, inspections, coaching prompts).</li>
-                <li>2. Open Field Safety Hub (tailgates) or Predictive Dashboard (risk drift).</li>
+                <li>1. Load sample data (120 FLHAs across ~6 months, incidents, inspections).</li>
+                <li>2. Open Field Safety Hub or Predictive Dashboard for risk drift.</li>
                 <li>3. Explore Analytics heatmaps and generate a leadership PDF.</li>
               </ol>
               <div className="mt-4 flex flex-wrap gap-2">
@@ -87,7 +85,12 @@ export function AppShell() {
                 >
                   Load sample & open Predictive
                 </Button>
-                <Button size="sm" variant="outline" className="border-white/20 bg-white/10 text-white hover:bg-white/20" onClick={dismissTour}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-white/20 bg-white/10 text-white hover:bg-white/20"
+                  onClick={dismissTour}
+                >
                   Dismiss
                 </Button>
               </div>
@@ -106,34 +109,21 @@ export function AppShell() {
           {view === 'crews' && <CrewsPage />}
           {view === 'analytics' && <AnalyticsPage />}
           {view === 'reports' && <ReportsPage />}
-          {view === 'settings' && (
-            <SettingsPage
-              onNavigate={setView}
-              onCheckout={(plan) => setCheckoutPlan(plan)}
-            />
-          )}
+          {view === 'settings' && <SettingsPage onNavigate={setView} />}
           {view === 'pricing' && (
             <div className="-mx-4 -my-6 sm:-mx-6">
               <PricingSection
                 onSubscribe={(plan) => {
                   if (plan === 'starter') return
-                  if (plan === 'enterprise') {
-                    setCheckoutPlan('enterprise')
-                    return
-                  }
-                  setCheckoutPlan(plan)
+                  // No fake card checkout — contact for paid plans
+                  window.location.href =
+                    'mailto:sales@dynamicrisksafety.com?subject=Dynamic%20Risk%20Safety%20plan%20inquiry'
                 }}
               />
             </div>
           )}
         </main>
       </div>
-
-      <CheckoutModal
-        open={!!checkoutPlan}
-        plan={checkoutPlan || 'professional'}
-        onClose={() => setCheckoutPlan(null)}
-      />
     </div>
   )
 }

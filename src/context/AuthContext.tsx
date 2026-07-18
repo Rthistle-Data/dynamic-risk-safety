@@ -42,6 +42,7 @@ import {
   sbResendSignupEmail,
 } from '@/lib/supabaseAuth'
 import type { CrewRole } from '@/types'
+import { applyPlatformAdminOverrides } from '@/lib/plans'
 import { toast } from 'sonner'
 
 interface SignUpInput {
@@ -92,10 +93,15 @@ function applyUser(u: User | null, setUser: (u: User | null) => void, setCrews: 
     setCrews([])
     return
   }
-  const normalized: User = {
+  const elevated = applyPlatformAdminOverrides({
     ...u,
     crewIds: u.crewIds || [],
     activeCrewId: u.activeCrewId ?? null,
+  })
+  const normalized: User = {
+    ...elevated,
+    role: elevated.role as User['role'],
+    plan: elevated.plan as User['plan'],
   }
   setUser(normalized)
   setCrews(listCrewsForUser(normalized.id))

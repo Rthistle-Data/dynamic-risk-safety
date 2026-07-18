@@ -1,6 +1,7 @@
 import type { User as SupabaseUser } from '@supabase/supabase-js'
 import type { PlanTier, User, UserRole } from '@/types'
 import { getAuthRedirectUrl, supabase } from '@/lib/supabase'
+import { applyPlatformAdminOverrides } from '@/lib/plans'
 
 export type ProfileMeta = {
   name?: string
@@ -13,12 +14,13 @@ export type ProfileMeta = {
 
 export function mapSupabaseUser(su: SupabaseUser): User {
   const meta = (su.user_metadata || {}) as ProfileMeta
-  return {
+  const base: User = {
     id: su.id,
     name: meta.name || su.email?.split('@')[0] || 'User',
     email: su.email || '',
     company: meta.company || '',
     role: meta.role || 'Field Worker',
+    // New / standard accounts stay on trial (starter) unless platform admin
     plan: meta.plan || 'starter',
     createdAt: su.created_at || new Date().toISOString(),
     crewIds: Array.isArray(meta.crewIds) ? meta.crewIds : [],
@@ -29,6 +31,7 @@ export function mapSupabaseUser(su: SupabaseUser): User {
       incidentEscalation: true,
     },
   }
+  return applyPlatformAdminOverrides(base)
 }
 
 export async function sbSignUp(input: {
